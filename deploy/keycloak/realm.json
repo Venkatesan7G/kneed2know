@@ -1,0 +1,195 @@
+{
+  "realm": "need2know",
+  "enabled": true,
+  "accessTokenLifespan": 3600,
+  "roles": {
+    "realm": [
+      {
+        "name": "admin"
+      },
+      {
+        "name": "sales"
+      },
+      {
+        "name": "privileged"
+      },
+      {
+        "name": "demo"
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "admin",
+      "enabled": true,
+      "firstName": "Admin",
+      "lastName": "Demo",
+      "email": "admin@example.com",
+      "emailVerified": true,
+      "realmRoles": [
+        "admin"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "lena",
+      "enabled": true,
+      "firstName": "Lena",
+      "lastName": "Demo",
+      "email": "lena@example.com",
+      "emailVerified": true,
+      "realmRoles": [
+        "privileged",
+        "demo"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "sam",
+      "enabled": true,
+      "firstName": "Sam",
+      "lastName": "Demo",
+      "email": "sam@example.com",
+      "emailVerified": true,
+      "realmRoles": [
+        "sales",
+        "demo"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "sara",
+      "enabled": true,
+      "firstName": "Sara",
+      "lastName": "Demo",
+      "email": "sara@example.com",
+      "emailVerified": true,
+      "realmRoles": [
+        "sales"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "eva",
+      "enabled": true,
+      "firstName": "Eva",
+      "lastName": "Demo",
+      "email": "eva@example.com",
+      "emailVerified": true,
+      "realmRoles": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "service-account-need2know-admin",
+      "enabled": true,
+      "serviceAccountClientId": "need2know-admin",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "query-users",
+          "view-realm"
+        ]
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "need2know-web",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [
+        "http://localhost:8600/*"
+      ],
+      "webOrigins": [
+        "http://localhost:8600"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      },
+      "protocolMappers": [
+        {
+          "name": "need2know-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "need2know",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "need2know-admin",
+      "publicClient": false,
+      "secret": "${KC_ADMIN_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": [
+        "kc-admin-api",
+        "basic",
+        "roles",
+        "profile",
+        "email"
+      ]
+    },
+    {
+      "clientId": "need2know-agent",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "need2know-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "need2know",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

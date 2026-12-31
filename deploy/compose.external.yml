@@ -1,0 +1,19 @@
+# Adds a stand-in "external" model: a second Ollama, reached only through a recorder that logs what it receives.
+# docker compose -f compose.yml -f compose.external.yml up -d
+services:
+  app:
+    environment:
+      EXTERNAL_MODEL_URL: http://recorder:9000
+      EXTERNAL_MODEL: external-qwen
+  recorder:
+    image: n2k-eval-app  # only for its Python
+    command: ["python", "-u", "/record.py", "http://ollama2:11434"]
+    volumes: ["./record.py:/record.py:ro"]
+    depends_on: [ollama2]
+    mem_limit: 128m
+  ollama2:
+    image: ollama/ollama:latest
+    volumes: ["ollama:/root/.ollama"]  # same downloaded weights, separate server
+    environment: { OLLAMA_KEEP_ALIVE: "0" }  # unload after each answer: the laptop is short of memory
+    mem_limit: 4g
+    cpus: 8

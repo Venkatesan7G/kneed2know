@@ -1,0 +1,12 @@
+use_default_settings:
+  engines:
+    keep_only: [duckduckgo, bing, yahoo, openmeteo]   # no Google, and no Startpage, which resells it
+server:
+  limiter: false   # only the gateway can reach it
+search:
+  formats: [html, json]
+  default_lang: en
+engines:  # DuckDuckGo ranks first; the others fill in when it blocks us after a burst of questions
+  - {name: duckduckgo, weight: 5}
+  - {name: bing, disabled: false}
+  - {name: yahoo, disabled: false}

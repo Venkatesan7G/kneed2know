@@ -1,0 +1,43 @@
+# The same three commands work on any machine with Docker, Python 3.11+ and Node 24.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  gateway:   # lint, types, unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - run: make check
+  mcp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run: { working-directory: mcp }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run check
+  guarantees:   # real Postgres and OpenFGA; the models are stubs that keep every text they get, and locked text there fails the run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - run: tests/e2e/run.sh .
+      - run: tests/e2e/run.sh .
+        env: { TWO_STARTS: 1, SKIP_MCP: 1, PYTEST_ADDOPTS: -k two_gateways_make, OUT: /tmp/two-starts }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with: { name: e2e-results, path: tests/e2e/out, if-no-files-found: warn }

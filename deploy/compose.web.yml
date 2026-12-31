@@ -1,0 +1,11 @@
+# Web search through our own SearXNG, used only when a request says "web": true.
+# docker compose -f compose.yml -f compose.web.yml up -d    (needs SEARXNG_SECRET)
+services:
+  app:
+    environment:
+      SEARXNG_URL: http://searxng:8080
+  searxng:
+    image: searxng/searxng:latest
+    environment: { SEARXNG_SECRET: "${SEARXNG_SECRET:?}" }
+    volumes: ["./searxng.yml:/etc/searxng/settings.yml:ro"]  # no port published: only the gateway reaches it
+    mem_limit: 512m

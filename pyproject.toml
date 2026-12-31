@@ -1,0 +1,40 @@
+[project]
+name = "need2know"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi==0.168.4",        # HTTP API (README section 5)
+  "uvicorn==0.58.0",         # serves it
+  "psycopg[binary,pool]==3.3.11", # PostgreSQL
+  "pyjwt[crypto]==2.15.1",   # token check; crypto for Keycloak's RS256
+  "httpx==0.29.0",           # OpenFGA's HTTP API, no SDK needed
+  "fastembed==0.10.0",       # local embeddings, named in docs/API.md
+  "pypdf==7.4.2",             # text out of uploaded PDFs
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "ruff==0.17.8", "mypy==2.5.0"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+need2know = ["static/*", "*.json"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/e2e/*" = ["BLE001", "B023", "SIM102", "PLW1510", "FURB167"]  # the toy gateway and polling loops
+
+[tool.mypy]
+ignore_missing_imports = true
+python_version = "3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

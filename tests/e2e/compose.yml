@@ -1,0 +1,114 @@
+# Everything runs on a network without internet and publishes no ports. The tests container is also `stubs`:
+# both language models, web search, sign-in keys and mail server.
+x-gateway: &gateway
+  image: ${COMPOSE_PROJECT_NAME}-gateway
+  pull_policy: never
+  mem_limit: 1500m
+  networks: [closed]
+  environment: &env
+    DATABASE_URL: postgresql://postgres:e2e@postgres:5432/postgres
+    OPENFGA_URL: http://openfga:8080
+    TOKEN_SECRET: &secret e2e-only-token-secret-0123456789abcdef
+    ADMIN_TOKEN: &admin e2e-only-admin-token-0123
+    LOCAL_MODEL_URL: http://stubs:9001/v1
+    LOCAL_MODEL: stub-local
+    EXTERNAL_MODEL_URL: http://stubs:9002/v1
+    EXTERNAL_MODEL: stub-external
+    EXTERNAL_API_KEY: e2e-only
+    SEARXNG_URL: http://stubs:9003
+    OIDC_ISSUER: &issuer http://stubs:9000/realms/e2e
+    OIDC_JWKS_URL: http://stubs:9000/jwks
+    KC_URL: http://stubs:9010
+    KC_ADMIN_SECRET: e2e-only
+  healthcheck:
+    test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+    interval: 2s
+    timeout: 3s
+    retries: 45
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    mem_limit: 512m
+    networks: [closed]
+    environment: {POSTGRES_PASSWORD: e2e}
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      # Over TCP: during first start the server only listens on its socket and then restarts.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 1s
+      retries: 60
+
+  openfga:
+    image: openfga/openfga:latest
+    command: run
+    mem_limit: 256m
+    networks: [closed]
+
+  gateway:
+    <<: *gateway
+    build: ${CODE_DIR:?set CODE_DIR to the repo root}
+    pull_policy: build
+    depends_on:
+      postgres: {condition: service_healthy}
+      openfga: {condition: service_started}
+
+  # The others wait for the first, so that only one of them creates the schema and the store.
+  gateway-nofga:
+    <<: *gateway
+    environment: {<<: *env, OPENFGA_URL: "http://stubs:9"}
+    depends_on: &after
+      gateway: {condition: service_healthy}
+
+  gateway-smtp:
+    <<: *gateway
+    environment:
+      <<: *env
+      EMAIL_SEND: smtp
+      SMTP_URL: smtp://stubs:2525?starttls=0
+      EMAIL_FROM: gateway@need2know.example
+      AUDIT_ANCHOR: /tmp/anchor
+    depends_on: *after
+
+  # Two more, for test_two_gateways_make_one_permission_store only: COMPOSE_PROFILES=two-starts SKIP_MCP=1
+  gateway-new-1: &new
+    <<: *gateway
+    profiles: [two-starts]
+    environment: {<<: *env, OPENFGA_URL: "http://stubs:9100"}
+    depends_on: *after
+  gateway-new-2: *new
+
+  mcp:
+    profiles: [mcp]
+    build: ${CODE_DIR}/mcp
+    image: ${COMPOSE_PROJECT_NAME}-mcp
+    mem_limit: 384m
+    networks: [closed]
+    environment:
+      GATEWAY_URL: http://gateway:8000
+      OIDC_ISSUER: *issuer
+      ALLOWED_ORIGINS: https://allowed.example
+    depends_on: *after
+
+  tests:
+    build: suite
+    image: ${COMPOSE_PROJECT_NAME}-tests
+    mem_limit: 512m
+    networks:
+      closed: {aliases: [stubs]}
+    environment:
+      GATEWAY: http://gateway:8000
+      GATEWAY_NOFGA: http://gateway-nofga:8000
+      GATEWAY_SMTP: http://gateway-smtp:8000
+      MCP: ${E2E_MCP_URL-http://mcp:8700}
+      DATABASE_URL: postgresql://postgres:e2e@postgres:5432/postgres
+      TOKEN_SECRET: *secret
+      ADMIN_TOKEN: *admin
+      ISSUER: *issuer
+      GATEWAYS_NEW: ${GATEWAYS_NEW:-}
+      PYTEST_ADDOPTS: ${PYTEST_ADDOPTS:-}
+    depends_on:
+      postgres: {condition: service_healthy}
+
+networks:
+  closed: {internal: true}

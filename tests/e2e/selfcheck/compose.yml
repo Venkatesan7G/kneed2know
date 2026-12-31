@@ -1,0 +1,30 @@
+# The tests against fake.py instead of the gateway. See selfcheck.sh.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    mem_limit: 256m
+    networks: [closed]
+    environment: {POSTGRES_PASSWORD: e2e}
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: {test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres], interval: 1s, retries: 60}
+  tests:
+    build: ../suite
+    image: ${COMPOSE_PROJECT_NAME}-tests
+    mem_limit: 512m
+    networks:
+      closed: {aliases: [stubs, fake]}
+    volumes: [".:/selfcheck:ro"]
+    entrypoint: [bash, -c]
+    command: ["sleep infinity"]
+    environment:
+      GATEWAY: http://fake:8000
+      GATEWAY_NOFGA: http://fake:8001
+      GATEWAY_SMTP: http://fake:8002
+      MCP: http://fake:8700
+      DATABASE_URL: postgresql://postgres:e2e@postgres:5432/postgres
+      TOKEN_SECRET: selfcheck-secret-0123456789abcdef0123
+      ADMIN_TOKEN: selfcheck-admin-0123
+      ISSUER: http://stubs:9000/realms/e2e
+    depends_on: {postgres: {condition: service_healthy}}
+networks:
+  closed: {internal: true}

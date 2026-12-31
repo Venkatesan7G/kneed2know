@@ -1,0 +1,41 @@
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+node_modules/
+data/
+.*_cache/
+tests/e2e/out/
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# never public: put such files in private/. The names are a second net, in case one lands elsewhere
+private/
+/host/
+/hidden/
+/selftest/
+ACCESS.md
+STATUS.md
+SETUP.md
+p4.md
+n2k.ps1
+
+# the maintainer's agent workflow: works locally, is not part of the project
+CLAUDE.md
+.claude/
+.devcontainer/
+.gate/
+docs/memory/
+docs/tasks/

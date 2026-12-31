@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>need2know</title>
+  <link rel="icon" href="/ui/static/icon.svg">
+  <link rel="stylesheet" href="/ui/static/style.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <a class="brand" href="#chat"><img src="/ui/static/icon.svg" alt="" width="26" height="26"> <span>need2know</span></a>
+    <button id="slim" type="button" aria-label="Hide or show the menu" title="Hide or show the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M9 4v16"></path></svg></button>
+    <div class="top"><button id="newchat" class="primary" type="button">New chat</button><button id="reload" type="button">Refresh</button></div>
+    <nav aria-label="Pages">
+      <a href="#chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"></path></svg><span>Chat</span></a>
+      <a href="#mail" title="Approvals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 7l9 7 9-7"></path></svg><span>Approvals <b id="mailcount" class="count" hidden></b></span></a>
+      <a href="#demo" id="demolink" hidden title="Live demo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg><span>Live demo</span></a>
+      <a href="#metrics" class="insider" hidden title="Metrics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10m7 10V4m7 16v-7"></path></svg><span>Metrics</span></a>
+      <a href="#trace" class="insider" hidden title="Traceability"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h.01M6 12h.01M6 18h.01M10 6h9M10 12h9M10 18h9"></path></svg><span>Traceability</span></a>
+      <a href="#admin" id="adminlink" hidden title="Admin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 9a8 8 0 0 1 16 0"></path></svg><span>Admin</span></a>
+      <a href="#api" class="insider" hidden title="API"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"></path></svg><span>API</span></a>
+    </nav>
+    <details id="access"><summary>What you can read now</summary><ul id="myaccess"></ul><p class="quiet">Nothing else is searched for you.</p></details>
+    <div class="account">
+      <div><strong id="who"></strong><span id="roles"></span></div>
+      <button id="out" type="button" hidden>Sign out</button>
+    </div>
+  </aside>
+
+  <main>
+    <div id="loaderror" role="alert" hidden><span></span><button type="button" id="retry">Try again</button></div>
+    <section id="page-chat" class="talk" hidden>
+      <div class="log" role="log" aria-label="Conversation"><div class="intro"></div></div>
+    </section>
+
+    <section id="page-demo" hidden>
+      <div class="bar">
+        <span id="askas">Ask as</span>
+        <div class="segment people" role="radiogroup" aria-labelledby="askas">
+          <label><input type="radio" name="persona" value="staff" checked><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0Z"></path></svg>Ordinary employee</span></label>
+          <label><input type="radio" name="persona" value="privileged"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0Z"></path></svg>Privileged</span></label>
+        </div>
+        <button type="button" id="reset">Start over</button>
+        <button type="button" id="play" class="primary">Play demo</button>
+        <button type="button" id="stopall" class="halt" title="Stop (Escape)" hidden>Stop</button>
+      </div>
+      <div class="talk">
+        <div class="log" role="log" aria-label="Demo conversation"><div class="intro"></div></div>
+      </div>
+      <div id="theatre">
+        <div id="stagebox"><svg id="stage" role="group" aria-label="The way of a question through need2know. The text below tells each step."></svg></div>
+        <dl id="facts">
+          <div><dt>Shelves</dt><dd id="fact-shelves">–</dd></div>
+          <div><dt>Documents</dt><dd id="fact-docs">–</dd></div>
+          <div><dt>Answered by</dt><dd id="fact-by">–</dd></div>
+          <div><dt>Left the company</dt><dd id="fact-left">–</dd></div>
+        </dl>
+        <div id="story" aria-live="polite"><div><strong id="saytitle"></strong><span id="saytime"></span></div><p id="say"></p></div>
+        <div id="beats" role="group" aria-label="Steps"></div>
+        <div id="controls">
+          <span id="transport" hidden><button type="button" id="back" aria-label="One step back">‹</button><button type="button" id="toggle">Continue</button><button type="button" id="next" aria-label="One step forward">›</button>
+          <button type="button" id="speed" aria-label="Speed 1x, change">1x</button></span>
+          <div id="runs" role="group" aria-label="Watch an earlier question again" hidden></div>
+        </div>
+      </div>
+      <div id="edge">
+        <button type="button" data-drawer="questions" aria-expanded="false" aria-controls="drawer-questions">Sample questions</button>
+        <button type="button" data-drawer="docs" aria-expanded="false" aria-controls="drawer-docs">Sample documents</button>
+      </div>
+      <aside class="drawer" id="drawer-questions" aria-label="Sample questions" inert>
+        <div class="titleline"><h2>Sample questions</h2><button type="button" id="others">Show others</button></div>
+        <p class="quiet">Click one to ask it as the chosen role.</p>
+        <input id="findquestion" type="search" placeholder="Find a question" aria-label="Find a question" autocomplete="off" hidden>
+        <div id="questions"></div>
+      </aside>
+      <aside class="drawer" id="drawer-docs" aria-label="Sample documents" inert>
+        <div class="titleline"><h2>Sample documents</h2><button type="button" id="othercompany" hidden>Other company</button></div>
+        <label id="company" hidden>Company <select id="sets"></select></label>
+        <p id="docsnote" class="quiet"></p>
+        <div id="docs"></div>
+        <p id="lockednote" class="lockmark" hidden>Other shelves are locked for this role.</p>
+        <p id="demometrics" class="quiet"></p>
+      </aside>
+    </section>
+
+    <section id="page-mail" class="page" hidden>
+      <h1>Approvals</h1>
+      <p class="quiet">E-mails that an AI agent wants to send for you. Nothing is sent before you approve it, unless your organisation has pre-approved every recipient. Read the text: the agent may have followed instructions hidden in a document.</p>
+      <div id="mails"></div>
+    </section>
+
+    <section id="page-admin" class="page" hidden>
+      <h1>Admin</h1>
+      <div class="segment" role="radiogroup" aria-label="Admin area">
+        <label><input type="radio" name="tab" value="users" checked><span>Users</span></label>
+        <label><input type="radio" name="tab" value="sources"><span>Data sources</span></label>
+        <label><input type="radio" name="tab" value="defaults"><span>Defaults</span></label>
+        <label><input type="radio" name="tab" value="attempts"><span>Access attempts <b id="attemptcount" class="count" hidden></b></span></label>
+        <label><input type="radio" name="tab" value="mail"><span>E-mail</span></label>
+      </div>
+      <div id="tab-users">
+        <div class="head"><h2>Users</h2><button type="button" class="primary" data-open="userdialog">Add user</button></div>
+        <div class="scroll"><table>
+          <thead><tr><th>User</th><th>Roles</th><th>Can read now</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody id="users"></tbody>
+        </table></div>
+      </div>
+      <div id="tab-sources" hidden>
+        <div class="head"><h2>Data sources</h2><button type="button" class="primary" data-open="sourcedialog">Add data source</button></div>
+        <p class="quiet">Sources named demo-… are also shown in full on the Live demo page, to admins and people with the demo role.</p>
+        <details class="card" id="formats" open><summary>What you can add</summary>
+          <div class="scroll"><table>
+            <thead><tr><th>File</th><th>What is read</th><th>What is not</th></tr></thead>
+            <tbody>
+              <tr><td><strong>.pdf</strong></td><td>Text you can select with the mouse</td><td>Scans and photos (no text recognition), password-protected files</td></tr>
+              <tr><td><strong>.docx</strong></td><td>Paragraphs, lists and text in tables</td><td>Pictures, headers and footers, the old .doc format</td></tr>
+              <tr><td><strong>.txt</strong></td><td>Everything, saved as UTF-8</td><td>Other encodings (choose UTF-8 in "Save as")</td></tr>
+              <tr><td><strong>.md</strong></td><td>Everything, saved as UTF-8</td><td>Linked pictures</td></tr>
+            </tbody>
+          </table></div>
+          <ul>
+            <li>Not accepted yet: Excel, CSV, PowerPoint, HTML and e-mail files. Save those as PDF or text first. Pictures cannot be read at all.</li>
+            <li>Up to 5 MB a file. You can choose several at once.</li>
+            <li>A file with the same name replaces the earlier one in that data source.</li>
+            <li>English documents are found best. Search is weaker for other languages.</li>
+            <li>Clear headings and one topic per document give better answers. Tables lose their columns, so write key numbers as sentences too.</li>
+            <li>Who can read a file depends on its data source, not on the file. Put sales and board files in different sources.</li>
+          </ul>
+        </details>
+        <div id="sources"></div>
+      </div>
+      <div id="tab-defaults" hidden>
+        <div class="head"><h2>Defaults for every question</h2></div>
+        <p class="quiet">Set these once and nobody has to type them. "Do I need an umbrella tomorrow?" then means your city. City and country can be sent to web search.</p>
+        <form id="defaults">
+          <label>City <input name="city" required maxlength="59"></label>
+          <label>Country <select name="country"></select></label>
+          <label>Time zone <select name="timezone"></select></label>
+          <label>Answer language <select name="language"></select></label>
+          <label>Currency <input name="currency" required pattern="[A-Z]{3}" title="Three capital letters, such as EUR"></label>
+          <label>Units <select name="units"><option value="metric">Metric (km, °C)</option><option value="imperial">Imperial (miles, °F)</option></select></label>
+          <label class="wide">Company words and abbreviations <textarea name="words" rows="5" maxlength="4000" spellcheck="false" aria-describedby="wordshint"></textarea>
+            <span id="wordshint" class="quiet">One per line, for example: SLA = service level agreement. Used inside only, never sent to web search.</span></label>
+          <div class="actions"><button class="primary">Save defaults</button></div>
+        </form>
+      </div>
+      <div id="tab-attempts" hidden>
+        <div class="head"><h2>Access attempts</h2></div>
+        <p class="quiet">Questions about documents the person may not read. Often plain curiosity or a missing permission: check before you act. Questions on the Live demo page are not listed. <span id="attemptmore"></span></p>
+        <p id="attemptpeople"></p>
+        <div class="scroll"><table>
+          <thead><tr><th>Time</th><th>Person</th><th>Question</th><th>Documents</th><th>Review</th></tr></thead>
+          <tbody id="attempts"></tbody>
+        </table></div>
+      </div>
+      <div id="tab-mail" hidden>
+        <div class="head"><h2>E-mail addresses</h2><button type="button" class="primary" data-open="addressdialog">Add address</button></div>
+        <p class="quiet">An agent can only write to people who may read everything it has read. That is checked with the rights of the person an address belongs to. Pre-approved addresses need no click by the person, but the check and the log stay. <span id="mailmode"></span></p>
+        <div class="scroll"><table>
+          <thead><tr><th>Address</th><th>Has the rights of</th><th>Pre-approved</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody id="addresses"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <section id="page-metrics" class="page" hidden>
+      <h1>Metrics</h1>
+      <p class="quiet">The last hour, updated every few seconds. Machine history starts again when the app restarts.</p>
+      <div id="tiles"></div>
+      <div id="charts"></div>
+    </section>
+
+    <section id="page-trace" hidden>
+      <div id="tracebar">
+        <h1>Traceability</h1>
+        <div class="segment" role="radiogroup" aria-label="What to show" id="tracetabs" hidden>
+          <label><input type="radio" name="log" value="requests" checked><span>Questions</span></label>
+          <label><input type="radio" name="log" value="audit"><span>Audit log</span></label>
+          <label><input type="radio" name="log" value="flame"><span>Flame graph</span></label>
+        </div>
+      </div>
+      <div id="log-requests" class="split">
+        <div class="list">
+          <input id="tracefilter" type="search" placeholder="Filter by question, person or request ID" aria-label="Filter questions">
+          <p id="tracecount" class="quiet"></p>
+          <div id="traces"></div>
+        </div>
+        <div id="tracedetail" class="panel" aria-live="polite"></div>
+      </div>
+      <div id="log-flame" hidden>
+        <p class="quiet">Where the time of an average question goes. A wide block takes long; the blocks under it are what it spent that time on. Click a block to look closer.</p>
+        <div id="flamepick">
+          <label>First recording <select id="flame0"></select></label>
+          <label>Second recording <select id="flame1"></select></label>
+        </div>
+        <p class="legend flamekey" id="flamekey"></p>
+        <div id="flames"></div>
+        <h2>What uses the time and the machine</h2>
+        <div class="scroll"><table id="flametable"></table></div>
+        <p class="quiet">Recorded with deploy/profile_check.py, 100 samples a second, waiting included. Calls inside libraries are left out, except the last one.</p>
+      </div>
+      <div id="log-audit" hidden>
+        <p id="intact"></p>
+        <p class="quiet">Everything is recorded here: answers, refusals and admin actions. Newest 200.</p>
+        <div class="scroll"><table>
+          <thead><tr><th>No.</th><th>Time</th><th>Person</th><th>Through</th><th>What happened</th><th>Texts used</th></tr></thead>
+          <tbody id="auditrows"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <section id="page-api" class="page" hidden>
+      <h1>API</h1>
+      <p>Connect another app. Get a token for a user, then ask. Answers follow that user's access.</p>
+      <div class="code"><button type="button" id="copy">Copy</button><pre id="howto"></pre></div>
+      <h2>Calls</h2>
+      <div id="endpoints"></div>
+    </section>
+  </main>
+
+  <dialog id="userdialog" aria-labelledby="userhead"><form id="newuser">
+    <h2 id="userhead">Add user</h2>
+    <label>Name <input name="username" required pattern="[a-z][a-z0-9._\-]{1,30}" title="Small letters, digits, dot, dash" autocomplete="off"></label>
+    <label>Password <input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+    <fieldset><legend>Roles (none = ordinary employee)</legend>
+      <label class="check"><input type="checkbox" name="role" value="sales"> Sales</label>
+      <label class="check"><input type="checkbox" name="role" value="privileged"> Privileged: reads everything</label>
+      <label class="check"><input type="checkbox" name="role" value="demo"> Demo: may open the Live demo page, no extra documents</label>
+      <label class="check"><input type="checkbox" name="role" value="admin"> Admin: reads everything and manages this page</label>
+    </fieldset>
+    <fieldset><legend>Data sources they can read</legend><div id="newsources" class="sourcelist"></div></fieldset>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Add user</button></div>
+  </form></dialog>
+
+  <dialog id="accessdialog" aria-labelledby="accesshead"><form id="useraccess">
+    <h2 id="accesshead">Access</h2>
+    <p class="quiet">Tick a source to give it to this one person. It stays until you take it away.</p>
+    <fieldset><legend>Data sources they can read</legend><div id="personsources" class="sourcelist"></div></fieldset>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Save access</button></div>
+  </form></dialog>
+
+  <dialog id="sourcedialog" aria-labelledby="sourcehead"><form id="newsource">
+    <h2 id="sourcehead">Add data source</h2>
+    <label>Name <input name="name" required pattern="[a-z][a-z0-9\-]{1,40}" title="Small letters, digits, dash" autocomplete="off"></label>
+    <label>Who can read it <select name="audience">
+      <option value="everyone">Everyone who signs in</option><option value="sales">Sales</option><option value="privileged">Privileged only</option>
+    </select></label>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Add data source</button></div>
+  </form></dialog>
+
+  <dialog id="addressdialog" aria-labelledby="addresshead"><form id="newaddress">
+    <h2 id="addresshead">Add address</h2>
+    <label>Address <input name="address" type="email" required autocomplete="off"></label>
+    <label>Has the rights of (user name, empty for an outsider) <input name="person" autocomplete="off"></label>
+    <label class="check"><input type="checkbox" name="preapproved"> Pre-approved: agents may write to it without a click</label>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Save address</button></div>
+  </form></dialog>
+
+  <dialog id="bumpdialog" aria-labelledby="bumphead"><form id="bump">
+    <h2 id="bumphead">Temporary access</h2>
+    <p class="quiet">Ends by itself. Nothing to undo.</p>
+    <label>Read as <select name="role"><option value="privileged">Privileged</option><option value="sales">Sales</option></select></label>
+    <label>For how long <select name="minutes"><option value="15">15 minutes</option><option value="60" selected>1 hour</option><option value="480">8 hours</option><option value="1440">1 day</option></select></label>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Give access</button></div>
+  </form></dialog>
+
+  <template id="composer"><form class="composer">
+    <p class="quiet ai">An AI writes the answers. They can be wrong.</p>
+    <p class="notice" hidden>Your documents are never sent to web search. The words you type can be, so leave out confidential names.</p>
+    <div class="box">
+      <textarea rows="1" maxlength="4000" required aria-label="Your question" placeholder="Ask a question"></textarea>
+      <div class="tools">
+        <label class="web" hidden><input type="checkbox" role="switch"><span class="switch"></span>Search the internet</label>
+        <button class="primary">Ask</button>
+        <button type="button" class="halt" title="Stop (Escape)" hidden>Stop</button>
+      </div>
+    </div>
+  </form></template>
+  <div id="toast" role="status"></div>
+  <script src="/ui/static/app.js"></script>
+  <script src="/ui/static/stage.js"></script>
+  <script src="/ui/static/pages.js"></script>
+  <script src="/ui/static/insight.js"></script>
+</body>
+</html>

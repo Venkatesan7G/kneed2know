@@ -1,0 +1,17 @@
+# Run the local models on an NVIDIA GPU (needs nvidia-container-toolkit on the Docker host).
+# docker compose -f compose.yml -f compose.gpu.yml up -d
+services:
+  app:
+    volumes: ["gpu:/run/gpu:ro"]
+  gpu-meter:   # GPU load for the metrics page. Apart from the app, because a hung driver call cannot be stopped.
+    image: ollama/ollama:latest   # already here; only its shell is used
+    entrypoint: ["sh", "-c", "nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits -l 10 | while read -r l; do echo \"$$l\" > /gpu/now; done"]
+    volumes: ["gpu:/gpu"]
+    gpus: all
+    environment: { NVIDIA_DRIVER_CAPABILITIES: utility }
+    mem_limit: 128m
+    restart: "no"
+  ollama:
+    gpus: all
+volumes:
+  gpu:
