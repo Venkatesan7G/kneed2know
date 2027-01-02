@@ -122,7 +122,7 @@ function columns(id, title, rows) {
   hover(card, s, all.map((_, i) => W0 + band * (i + 0.5)), (i) => `${clock(all[i].at)} to ${clock(all[i].at + 300)}`,
     (i) => [["", all[i].requests, "questions"], ["", all[i].failed, "failed"], ["", secs(all[i].average_ms), "average"]], bars);
 }
-const STEP = { identity: "Check identity", permissions: "Check access", understand: "Understand question", read: "Read web pages", plan: "Plan web searches", explain: "Explain earlier answer", search: "Search documents", route: "Choose model",
+const STEP = { identity: "Check identity", permissions: "Check access", understand: "Librarian: understand", read: "Read web pages", plan: "Plan web searches", explain: "Explain earlier answer", search: "Librarian: find texts", route: "Choose model",
   model: "Answer from documents", web: "Search the web", public: "Answer from web pages", audit: "Record in audit log" };
 function stepBars(rows) {
   const card = chartCard("steps", "Where the time goes, average per step"), most = Math.max(1, ...rows.map((r) => r.average_ms));
@@ -166,7 +166,6 @@ let traces = [];
 async function loadTraces() {
   const admin = me.roles.includes("admin");
   if (admin && chosen("log") === "audit") return loadAudit();
-  if (admin && chosen("log") === "flame") return loadFlames();
   traces = await api("/ui/traces");
   drawTraces();
   const wanted = location.hash.split("/")[1];
@@ -199,39 +198,38 @@ function showTrace(t) {
   const box = $("tracedetail"), d = t.data, step = (name) => d.steps.find((s) => s.step === name) || {};
   box.replaceChildren();
   el("h2", d.question, box);
-  const facts = el("dl", "", box), fact = (name, value) => { el("dt", name, facts); return el("dd", value, facts); };
-  const rights = step("permissions"), chunks = step("search").chunks || [], route = step("route");
-  fact("Asked by", `${d.person}, through ${d.agent}`);
-  fact("When", new Date(t.at).toLocaleString());
+  const halted = d.outcome === "stopped", none = /refused|not found/.test(d.outcome || "");
+  el("p", `${d.person} asked this on ${new Date(t.at).toLocaleString()}. ${halted ? "They stopped it before an answer was made." : d.failed ? "It failed." : none ? "They were told that it is not available." : "They got an answer."} It took ${secs(d.ms)}.`, box, "quiet");
+
+  // the same scenes as on the demo page, as a list: what happened, in words, and how long it took
+  el("h3", "What happened, step by step", box);
+  const looks = d.steps.filter((s) => s.step === "search"), chunks = [...new Map(looks.flatMap((s) => s.chunks || []).map((c) => [c.id, c])).values()];
+  const scenes = makeBeats(d.steps, { question: d.question, answer: none ? "This is not available with your access." : halted ? "" : "An answer", person: d.person, docs: chunks.map((c) => ({ chunk_id: c.id, doc_id: c.id.split("#")[0] })) });
+  const story = el("ol", "", box, "story"), longest = Math.max(1, ...scenes.map((b) => b.ms || 0));
+  for (const b of scenes) {
+    const row = el("li", "", story, b.failed ? "failed" : ""), head = el("div", "", row);
+    el("strong", b.name, head);
+    if (b.ms !== undefined) el("span", secs(b.ms), head, "quiet");
+    el("p", b.say, row);
+    if (b.ms > longest * .02) el("i", "", row).style.width = `${(b.ms / longest) * 100}%`;
+  }
+
+  const more = el("details", "", box, "card"), rights = step("permissions"), again = looks.filter((s) => s.again), routes = d.steps.filter((s) => s.step === "route" && s.model);
+  const route = routes.findLast((s) => s.where === "local") || routes.at(-1) || {};
+  el("summary", "Technical details", more);
+  const facts = el("dl", "", more), fact = (name, value) => { el("dt", name, facts); return el("dd", value, facts); };
+  fact("Asked through", d.agent);
   fact("Could read then", rights.names ? rights.names.join(", ") + (rights.containers > rights.names.length ? ` and ${rights.containers - rights.names.length} more` : "") || "nothing" : count(rights.containers ?? 0, "data source"));
   if (step("understand").question && step("understand").question !== d.question) fact("Understood as", step("understand").question);
-  fact("Texts that fit", chunks.map((c) => `${c.id} (${c.label})`).join(", ") || "none");
+  if (again.length) fact("Other words used", again.map((s) => s.again).join("; "));
+  fact("Texts given to the model", chunks.map((c) => `${c.id} (${c.label})`).join(", ") || "none");
   fact("Model", route.model ? `${route.model}, ${route.where}, because the strictest label is ${route.label}` : "not used");
   for (const w of d.steps.filter((s) => s.step === "public" && s.model)) fact("Web part", `${w.model}, ${w.where}: it saw only web pages and the question`);
   for (const w of d.steps.filter((s) => s.step === "web")) {
     const dd = fact("Sent to web search", w.query || "nothing");
     for (const url of w.pages || []) { const a = el("a", url, el("div", "", dd)); if (/^https?:/.test(url)) a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; }
   }
-  const halted = d.outcome === "stopped";
-  if (halted) fact("Result", "Stopped by the person before an answer was made");
   fact("Request ID", d.request_id || (halted ? "none" : "none: it failed before an answer"));
-
-  el("h3", `Timeline, ${secs(d.ms)} in total`, box);
-  const line = el("div", "", box, "timeline");
-  let next = 0;  // older traces have no start time: one step after another is close enough
-  for (const s of d.steps) {
-    const start = s.start ?? next, row = el("div", "", line, "hbar");
-    next = start + s.ms;
-    el("span", STEP[s.step], row);
-    const track = el("div", "", row), bar = el("i", "", track, s.state === "failed" ? "failed" : "");
-    bar.style.marginLeft = `${Math.min(98, (start / Math.max(d.ms, 1)) * 80)}%`;
-    bar.style.width = `${(s.ms / Math.max(d.ms, 1)) * 80}%`;
-    el("span", s.state === "failed" ? "failed" : secs(s.ms), track);
-  }
-
-  el("h3", "What this answer took", box);
-  const took = el("div", "", box);
-  showRuns(t, took).catch((err) => { took.textContent = err.message; });
 
   el("h3", "Audit record", box);
   if (!t.audit.length) el("p", halted ? "Stopped by the person, so there is no answer to record." : "No record found for this question.", box, halted ? "quiet" : "error");
@@ -254,139 +252,8 @@ async function loadAudit() {
     return tr;
   }));
 }
-// ---- flame graph ----
-const KIND = [["s1", "Local model (GPU)", /^_chat .*models\.py/], ["s2", "Ranking and embedding (CPU)", /embed\.py/], ["s3", "Database", /store\.py/], ["rest", "Everything else"]];
-const MEANS = { demo_ask: "one question from start to end", answer: "one question from start to end", run: "the answer path", understand: "the model rewrites the question so that it is clear",
-  reply: "each part of the question is answered", ask_docs: "the model answers from the documents", _chat: "waiting for the local model", relevant: "picks the texts that fit best",
-  scores: "compares each text with the question", query: "turns the question into numbers for the search",
-  search: "searches the documents", connect: "opens or borrows a database connection", record: "writes the audit log", save_trace: "saves the trace", containers: "asks OpenFGA what the person may read" };
-let flames = [];
-async function loadFlames() {
-  flames = await api("/ui/admin/profiles");
-  $("flamekey").replaceChildren();
-  for (const [cls, name] of KIND) { el("i", "", $("flamekey"), cls); $("flamekey").append(name); }
-  [0, 1].forEach((n) => {
-    const pick = $(`flame${n}`), before = pick.value;
-    pick.replaceChildren(...flames.map((f) => Object.assign(el("option", `${f.name} (${new Date(f.at).toLocaleString()})`), { value: f.name })));
-    pick.value = flames.some((f) => f.name === before) ? before : (flames[Math.max(0, flames.length - 2 + n)]?.name ?? "");
-  });
-  drawFlames();
-}
-// The recorded stacks as a tree, in milliseconds per question. A block has the kind of the nearest known call above it.
-// `rows` are [stack, amount] pairs, `each` is the milliseconds that one of the amount stands for.
-function flameTree(rows, each) {
-  let after = 0;  // the check beside the answer: work for the machine, but nobody waits for it
-  const root = { name: "", ms: 0, kids: new Map() }, kinds = KIND.map(() => 0);
-  for (const [row, amount] of rows) {
-    const ms = amount * each, all = row.split(";"), frames = all.filter((x, i) => x.includes("(need2know/") || i === all.length - 1);
-    if (row.startsWith("note_attempt (")) { after += ms; continue; }
-    let at = root, kind = 3;
-    root.ms += ms;
-    for (const name of frames) {
-      const found = KIND.findIndex((k) => k[2]?.test(name));
-      if (found >= 0) kind = found;
-      if (!at.kids.has(name)) at.kids.set(name, { name, ms: 0, kids: new Map(), kind });
-      at = at.kids.get(name);
-      at.ms += ms;
-    }
-    kinds[kind] += ms;
-  }
-  return { root, kinds, after };
-}
-function drawFlame(box, f, tree, scale, top = tree.root) {
-  box.replaceChildren();
-  const zoom = (to) => { drawFlame(box, f, tree, scale, to); box.querySelector("button")?.focus(); };
-  const head = el("div", "", box, "flamehead"), area = el("div", "", box, "flame"), now = el("p", "Point at a block to read it.", box, "flamenow quiet");
-  el("h3", `${f.name}: ${secs(tree.root.ms)}`, head);
-  if (top !== tree.root) el("button", "Show all", head).addEventListener("click", () => zoom(tree.root));
-  let deepest = 0;
-  const wide = top === tree.root ? scale : top.ms;
-  const put = (node, left, depth) => {
-    if (node.ms / wide < 0.002) return;
-    deepest = Math.max(deepest, depth);
-    const short = node.name.match(/(\w+) \(/)?.[1] ?? node.name;
-    const means = node.name.includes("(need2know/") ? MEANS[short] : "";  // libraries have functions with the same names
-    const text = `${short}: ${means ? `${means}. ` : ""}${node.ms.toFixed(node.ms < 10 ? 1 : 0)} ms, ${Math.round((100 * node.ms) / tree.root.ms)}% of the time. ${node.name}`;
-    const b = el("button", means ? `${short}: ${means}` : short, area, KIND[node.kind][0]);
-    b.type = "button";
-    b.setAttribute("aria-label", text);
-    Object.assign(b.style, { left: `${(100 * left) / wide}%`, width: `${(100 * node.ms) / wide}%`, top: `${depth * 1.65}rem` });
-    for (const e of ["pointerenter", "focus"]) b.addEventListener(e, () => { now.textContent = text; });
-    b.addEventListener("click", () => zoom(node));
-    children(node, left, depth + 1);
-  };
-  const children = (node, left, depth) => { for (const kid of [...node.kids.values()].sort((a, b) => b.ms - a.ms)) { put(kid, left, depth); left += kid.ms; } };
-  if (top === tree.root) children(top, 0, 0); else put(top, 0, 0);
-  area.style.height = `${(deepest + 1) * 1.65}rem`;
-}
-// A table with one column per run and the change between two. Returns what adds a row; a value nobody measured is a dash.
-function versus(table, title, names, runs) {
-  const line = (cells, tag = "td") => { const tr = el("tr", "", table); for (const c of cells) el(tag, c, tr); };
-  line([title, ...names, ...(runs.length === 2 ? ["Change"] : [])], "th");
-  return (name, get, unit, digits = 0) => {
-    const v = runs.map(get), change = v[0] && Number.isFinite(v[1]) ? Math.round((100 * (v[1] - v[0])) / v[0]) : null;
-    line([name, ...v.map((x) => (Number.isFinite(x) ? `${x.toFixed(digits)} ${unit}` : "–")), ...(runs.length === 2 ? [change === null ? "–" : `${change > 0 ? "+" : ""}${change}%`] : [])]);
-  };
-}
-// One answer and, next to it, an older run of the same question.
-async function showRuns(t, box) {
-  const runs = await api(`/ui/traces/${t.n}/runs`), one = runs[0], older = runs.slice(1);
-  const name = (r) => `${new Date(r.at).toLocaleString()}, ${r.version ? `code ${r.version}` : "older code"}`;
-  const label = el("label", "Compare with another run of this question ", box), pick = el("select", "", label);
-  pick.append(...[["", older.length ? "No comparison" : "Not asked before"], ...older.map((r) => [r.n, `${name(r)}, ${secs(r.ms)}`])].map(([value, text]) => Object.assign(el("option", text), { value })));
-  pick.disabled = !older.length;
-  const key = el("p", "", box, "legend flamekey"), graphs = el("div", "", box), table = el("table", "", el("div", "", box, "scroll"), "versus");
-  for (const [cls, kind] of KIND) { el("i", "", key, cls); key.append(kind); }
-  const draw = () => {
-    const other = older.find((r) => String(r.n) === pick.value), both = other ? [other, one] : [one];
-    const trees = both.map((r) => flameTree(Object.entries(r.flame || {}), 1)), scale = Math.max(...trees.map((x) => x.root.ms), 1);
-    graphs.replaceChildren();
-    both.forEach((r, n) => {
-      const place = el("div", "", graphs), title = both.length === 1 ? "This answer" : n ? "This answer" : name(r);
-      if (r.flame && trees[n].root.ms) drawFlame(place, { name: title }, trees[n], scale);
-      else el("p", `${title}: no flame graph, it was answered before they were recorded. The table still compares its steps.`, place, "quiet");
-    });
-    table.replaceChildren();
-    const row = versus(table, "What it took", both.length === 2 ? [name(other), "This answer"] : ["This answer"], both);
-    const sum = (list, get) => list?.reduce((all, x) => all + get(x), 0);
-    row("Whole answer", (r) => r.ms, "ms");
-    for (const s of Object.keys(STEP).filter((s) => both.some((r) => r.steps.some((x) => x.step === s)))) row(STEP[s], (r) => sum(r.steps.filter((x) => x.step === s), (x) => x.ms), "ms");
-    row("Model calls", (r) => r.calls?.length, "");
-    row("Tokens the model read", (r) => sum(r.calls, (x) => x.read), "");
-    row("Tokens the model wrote", (r) => sum(r.calls, (x) => x.written), "");
-    row("Processor time of the app, if nothing else ran", (r) => r.cpu_ms ?? undefined, "ms");
-  };
-  pick.addEventListener("change", draw);
-  draw();
-}
-function drawFlames() {
-  const shown = [0, 1].map((n) => flames.find((f) => f.name === $(`flame${n}`).value)).filter(Boolean);
-  const both = shown.length === 2 && shown[0] !== shown[1] ? shown : shown.slice(0, 1), trees = both.map((f) => flameTree(
-    f.folded.trim().split("\n").map((row) => [row.slice(0, row.lastIndexOf(" ")), Number(row.slice(row.lastIndexOf(" ")))]), 10 / Math.max(f.summary.total.questions, 1)));
-  const scale = Math.max(...trees.map((t) => t.root.ms), 1);  // the same scale for both, so a shorter one is a faster one
-  $("flames").replaceChildren();
-  if (!both.length) el("p", "Nothing recorded yet. Run deploy/profile_check.py with --show NAME.", $("flames"), "quiet");
-  both.forEach((f, n) => drawFlame(el("div", "", $("flames")), { name: `${f.name}, per question` }, trees[n], scale));
-  $("flametable").replaceChildren();
-  if (!both.length) return;
-  const row = versus($("flametable"), "Per question", both.map((f) => f.name), both);
-  row("Typical answer (half are faster)", (f) => f.summary.total.median_ms, "ms");
-  KIND.forEach(([, name], i) => row(`Time in: ${name}`, (_, n) => trees[n].kinds[i], "ms"));
-  row("After the answer: was a locked document asked for?", (_, n) => trees[n].after, "ms");
-  const per = (f, x) => x / f.summary.total.questions;
-  row("Calls to the local model", (f) => per(f, f.summary.model.read.calls), "", 1);
-  row("Words read by the model (tokens)", (f) => per(f, f.summary.model.read.tokens), "");
-  row("Words written by the model (tokens)", (f) => per(f, f.summary.model.write.tokens), "", 1);
-  row("Processor time, app", (f) => per(f, f.summary.usage["n2k-eval-app-1"].cpu_s), "s", 2);
-  row("Processor time, model server", (f) => per(f, f.summary.usage["n2k-eval-ollama-1"].cpu_s), "s", 2);
-  row("Processor time, database", (f) => per(f, f.summary.usage["n2k-eval-db-1"].cpu_s), "s", 2);
-  row("GPU memory in use", (f) => f.summary.gpu["memory.used"] ?? 0, "MB");
-  row("GPU clock while recording", (f) => f.summary.gpu["clocks.sm"] ?? 0, "MHz");
-  row("GPU power limit", (f) => f.summary.gpu["enforced.power.limit"] ?? 0, "W");
-}
-for (const n of [0, 1]) $(`flame${n}`).addEventListener("change", drawFlames);
 $("tracefilter").addEventListener("input", drawTraces);
 onChoice("log", () => {
-  for (const l of ["requests", "flame", "audit"]) $("log-" + l).hidden = chosen("log") !== l;
+  for (const l of ["requests", "audit"]) $("log-" + l).hidden = chosen("log") !== l;
   loadTraces().catch((err) => toast(err.message));
 });

@@ -1,10 +1,12 @@
 import io
+import re
 import zipfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from need2know import app, extract
+from need2know import app, extract, ui
 from need2know.auth import Caller
 
 
@@ -285,3 +287,22 @@ def test_the_list_of_attempts_can_leave_out_the_demo(monkeypatch, quiet):
         app.app.dependency_overrides.clear()
     assert [args for _, args in asked] == [(False, ["demo-staff", "demo-privileged"]), (True, ["demo-staff", "demo-privileged"])]
     assert "count(*) FILTER (WHERE reviewed_by IS NULL) OVER () AS waiting" in asked[0][0]
+
+
+def test_the_demo_takes_as_many_earlier_questions_as_the_page_sends():
+    sent = int(re.search(r"\.slice\(-(\d+)\)\.map\(\(p\) => \(\{ question", (Path(ui.__file__).parent / "static/app.js").read_text("utf-8"))[1])
+    ui.DemoQuestion(persona="staff", question="and then?", history=[{"question": "a"}] * sent)
+    app.Question(question="and then?", history=[{"question": "a"}] * sent)
+
+
+def test_a_person_disabled_in_keycloak_loses_all_rights_at_the_next_sync(monkeypatch, quiet):
+    granted, revoked = [], []
+    monkeypatch.setattr(app.store, "rows", lambda sql, *a: [] if "extra_access" in sql else [{"name": "hr", "container": "src:hr", "audience": "everyone", "label": "internal"}])
+    monkeypatch.setattr("need2know.keycloak.Keycloak.users", lambda self: [
+        {"username": "gone", "enabled": False, "roles": ["privileged"]}, {"username": "here", "enabled": True, "roles": []}])
+    monkeypatch.setattr(app.permissions, "containers", lambda person: ["src:hr", "src:extra"])
+    monkeypatch.setattr(app.permissions, "ends", lambda person: {})
+    monkeypatch.setattr(app.permissions, "grant", lambda person, c, until: granted.append((person, c)))
+    monkeypatch.setattr(app.permissions, "revoke", lambda person, c: revoked.append((person, c)))
+    app.pages.sync_people()
+    assert granted == [("here", "src:hr")] and revoked == [("gone", "src:hr"), ("gone", "src:extra")]

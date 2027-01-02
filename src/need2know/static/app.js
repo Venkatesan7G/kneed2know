@@ -81,7 +81,7 @@ function showAnswer(box, out, question) {
   if (out.hint) el("p", out.hint, box, "hint");
   const docs = [...new Map(out.sources.map((s) => [s.doc_id, s.name || s.doc_id])).values()], pages = out.web_sources || [];
   const d = el("details", "", box);
-  el("summary", `${docs.length} document${docs.length === 1 ? "" : "s"}${pages.length ? `, ${pages.length} web pages` : ""} checked`, d);
+  el("summary", checkedLine(docs.length, pages.length, out.how), d);
   if (pages.length && /I could not find|Not covered by what/.test(out.answer)) {  // the pages may still help a person
     d.open = true;
     el("p", "The short excerpts of these pages did not contain the answer, but the pages may:", d);
@@ -92,13 +92,27 @@ function showAnswer(box, out, question) {
     const a = el("a", w.title || w.url, el("li", "", list));
     a.href = w.url; a.target = "_blank"; a.rel = "noopener noreferrer";
   }
+  if (out.how) el("p", out.how, d);
   if (pages.length) el("p", "Web answers can be wrong. Open the links to check.", d);
   el("p", `Model: ${out.model}${out.web_models?.length ? `, web part: ${out.web_models.join(", ")}` : ""}`, d);
   if (insider()) el("a", "Trace this answer", d).href = `#trace/${out.request_id}`;
 }
 
-const DOING = { identity: "Checking who you are", permissions: "Checking what you may read", understand: "Understanding the question", read: "Reading the web pages", plan: "Working out what to search for", search: "Searching your documents",
+const DOING = { identity: "Checking who you are", permissions: "Checking what you may read", understand: "The librarian is working out what you mean", read: "Reading the web pages", plan: "Working out what to search for", search: "The librarian is searching your documents",
   route: "Choosing a model", model: "Writing the answer", public: "Answering from the web pages", web: "Searching the internet", audit: "Recording", explain: "Looking back at this chat" };
+const doing = (s) => (s.again ? "Not enough yet, the librarian is looking again with other words" : DOING[s.step] || "Working");
+
+// The line under an answer: what it stands on and how hard the librarian had to look.
+const checkedLine = (docs, pages, how = "") => `${docs} document${docs === 1 ? "" : "s"}${pages ? `, ${pages} web pages` : ""} checked${how.match(/\d+ texts/) ? ` · librarian compared ${how.match(/\d+ texts/)[0]}` : ""}${/second time/.test(how) ? " and looked twice" : ""}`;
+// How the texts behind an answer were found, in plain words. It counts only what this person may read.
+function howFound(steps) {
+  const looks = steps.filter((s) => s.step === "search" && s.chunks), given = new Set(looks.flatMap((s) => s.chunks.map((c) => c.id))).size;
+  if (!looks.length) return "";
+  const compared = looks.reduce((n, s) => n + s.chunks.length + (s.left_out || 0), 0), parts = steps.find((s) => s.parts > 1)?.parts;
+  return [parts ? `Your message was read as ${parts} questions.` : "",
+    given ? `The librarian compared ${compared} texts you may read and gave the best ${given} to the AI.` : "The librarian found nothing you may read that fits.",
+    looks.some((s) => s.again) ? "The first look was not enough, so it looked a second time with other words." : ""].filter(Boolean).join(" ");
+}
 
 // One conversation: used by the chat page and the demo page. `send` returns the answer, `onSteps` sees the live trace.
 // stop() ends the answer that is being made, at once; onStop hears that. onBusy hears when an answer starts and ends.
@@ -122,8 +136,8 @@ function conversation(section, { key, send, onSteps = () => {}, onBusy = () => {
   }
   try { past = JSON.parse(sessionStorage.getItem(key)) || []; } catch { /* start empty */ }
 
-  // what was asked before by the same person or role, so "and in France?" makes sense; never the answers
-  const history = (asked, upTo = past.length) => past.slice(0, upTo).filter((p) => !p.stopped && (p.asked || "") === (asked || "")).slice(-3).map((p) => ({ question: p.question, web: !!p.web, answer: (p.out?.answer || "").slice(0, 2000) }));
+  // the last questions and answers of the same person or role, so that "and in France?" or "the first one" makes sense
+  const history = (asked, upTo = past.length) => past.slice(0, upTo).filter((p) => !p.stopped && (p.asked || "") === (asked || "")).slice(-8).map((p) => ({ question: p.question, web: !!p.web, answer: (p.out?.answer || "").slice(0, 2000) }));
   function showStopped(box, question) {
     box.replaceChildren();
     el("p", "Stopped.", box, "quiet");
@@ -191,7 +205,7 @@ function conversation(section, { key, send, onSteps = () => {}, onBusy = () => {
     const status = el("p", "Sending", box, "working");
     down();
     const id = crypto.randomUUID(), stopper = new AbortController(), stopped = stopper.signal;
-    let finished = false;
+    let finished = false, given = null;
     stopNow = () => {  // everything here at once, so the next question can start without waiting for this one to unwind
       api(`/ui/stop/${id}`, null, { method: "POST" }).catch(() => {});  // the server ends its part; if it cannot, the answer is ignored
       stopper.abort();
@@ -205,13 +219,13 @@ function conversation(section, { key, send, onSteps = () => {}, onBusy = () => {
         await new Promise((ok) => setTimeout(ok, 250));
         const t = await api(`/ui/trace/${id}`).catch(() => null);
         const now = t && t.steps.findLast((s) => s.state === "running");
-        if (!finished && now) { status.textContent = DOING[now.step]; onSteps(t.steps, true); }
+        if (!finished && now) { status.textContent = doing(now); onSteps(t.steps, true); }
       }
     })();
     try {
       const out = await send(question.trim(), online, history(asked), { headers: { "X-Trace-Id": id }, signal: stopped }, namesOk);
       if (stopped.aborted) return true;
-      showAnswer(box, out, question);
+      showAnswer(box, given = out, question);
       past.push({ question: question.trim(), asked, out, web: online && !out.confirm }); save();
       rephrase(box, question.trim(), asked, past.length - 1, out.suggestions);
       if (out.confirm) confirmNames(box, question.trim(), out.confirm);
@@ -228,6 +242,7 @@ function conversation(section, { key, send, onSteps = () => {}, onBusy = () => {
     const t = await api(`/ui/trace/${id}`).catch(() => null);
     if (stopped.aborted) return true;
     setBusy(false);
+    if (t && given && (given.how = howFound(t.steps))) { box.querySelector("details ul").after(el("p", given.how)); box.querySelector("summary").textContent = checkedLine(new Set(given.sources.map((s) => s.doc_id)).size, given.web_sources?.length, given.how); save(); }
     if (t) onSteps(t.steps, false);
     return true;
   }

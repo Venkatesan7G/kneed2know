@@ -52,6 +52,7 @@
         <div id="stagebox"><svg id="stage" role="group" aria-label="The way of a question through need2know. The text below tells each step."></svg></div>
         <dl id="facts">
           <div><dt>Shelves</dt><dd id="fact-shelves">–</dd></div>
+          <div><dt>Librarian</dt><dd id="fact-lib">–</dd></div>
           <div><dt>Documents</dt><dd id="fact-docs">–</dd></div>
           <div><dt>Answered by</dt><dd id="fact-by">–</dd></div>
           <div><dt>Left the company</dt><dd id="fact-left">–</dd></div>
@@ -177,7 +178,6 @@
         <div class="segment" role="radiogroup" aria-label="What to show" id="tracetabs" hidden>
           <label><input type="radio" name="log" value="requests" checked><span>Questions</span></label>
           <label><input type="radio" name="log" value="audit"><span>Audit log</span></label>
-          <label><input type="radio" name="log" value="flame"><span>Flame graph</span></label>
         </div>
       </div>
       <div id="log-requests" class="split">
@@ -187,18 +187,6 @@
           <div id="traces"></div>
         </div>
         <div id="tracedetail" class="panel" aria-live="polite"></div>
-      </div>
-      <div id="log-flame" hidden>
-        <p class="quiet">Where the time of an average question goes. A wide block takes long; the blocks under it are what it spent that time on. Click a block to look closer.</p>
-        <div id="flamepick">
-          <label>First recording <select id="flame0"></select></label>
-          <label>Second recording <select id="flame1"></select></label>
-        </div>
-        <p class="legend flamekey" id="flamekey"></p>
-        <div id="flames"></div>
-        <h2>What uses the time and the machine</h2>
-        <div class="scroll"><table id="flametable"></table></div>
-        <p class="quiet">Recorded with deploy/profile_check.py, 100 samples a second, waiting included. Calls inside libraries are left out, except the last one.</p>
       </div>
       <div id="log-audit" hidden>
         <p id="intact"></p>

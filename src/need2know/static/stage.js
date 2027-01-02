@@ -7,6 +7,7 @@ const PLACES = {  // icon, name, below the name, one sentence when clicked
   identity: ["M11 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0h10v4m-4-4v3", "Keycloak", "who is it?", "Keycloak handles sign-in, so the gateway knows for certain who is asking."],
   permissions: ["M6 11V8a6 6 0 0 1 12 0v3M5 11h14v9H5z", "OpenFGA", "what may they read?", "OpenFGA knows who may read which shelf. It is asked again for every question, so a changed right counts at once."],
   local: ["M7 7h10v10H7zM10 3v4m4-4v4m-4 10v4m4-4v4M3 10h4m-4 4h4m10-4h4m-4 4h4", "Local model", "stays inside", "This model runs on your own server. It is the only one that ever sees restricted text."],
+  librarian: ["M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z", "Librarian", "", "The librarian works out what is meant, finds the texts, puts them in order and keeps the best. If they are not enough, it goes back once with other words. It can only go to shelves that are open for this person."],
   audit: ["M6 3h12v18H6zM9 8h6m-6 4h6m-6 4h4", "Audit log", "", "Every answer and every refusal is written down: who asked, what was used and which model answered."],
   external: ["M7 18a5 5 0 1 1 1-9.900A6 6 0 0 1 19 10a4 4 0 0 1-1 8Z", "External", "", "A model outside your company. The gateway never sends it restricted text."],
   web: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c3 3 3 15 0 18-3-3-3-15 0-18", "Web search", "", "Used only when internet search is switched on. It gets search words, never your documents."],
@@ -19,9 +20,9 @@ function arrange(W, H) {
   const top = 38, th = fit(46, H * .11, 74), sh = fit(170, H * .34, 250), sy = H - sh - 12;
   const gw = fit(150, inside * .34, 210), gh = fit(74, H * .16, 118), gx = left + inside / 2, gy = Math.round((top + th + sy) / 2) - 6;
   const tw = (inside - 2 * gap) / 3, yw = fit(76, inside * .19, 116), yh = fit(60, H * .12, 84);
-  const aw = fit(114, inside * .23, 132), ah = 38, below = sy - (gy + gh / 2), ay = gy + gh / 2 + (below - ah) / 2;
+  const aw = fit(114, inside * .23, 132), ah = 38, below = sy - (gy + gh / 2), ay = gy + gh / 2 + (below - ah) / 2, lw = gw * .84 - 16;
   const ox = wall + 14 + out / 2 - 4, ow = out - 16, oh = fit(64, H * .13, 88), away = fit(86, H * .21, 160);
-  const box = { you: [left, gy - yh / 2, yw, yh], gateway: [gx - gw / 2, gy - gh / 2, gw, gh], audit: [left + inside - aw, ay, aw, ah],
+  const box = { you: [left, gy - yh / 2, yw, yh], gateway: [gx - gw / 2, gy - gh / 2, gw, gh], audit: [left + inside - aw, ay, aw, ah], librarian: [gx - lw / 2, ay, lw, ah],
     external: [ox - ow / 2, gy - away - oh / 2, ow, oh], web: [ox - ow / 2, gy + away - oh / 2, ow, oh] };
   ["identity", "permissions", "local"].forEach((id, i) => { box[id] = [left + i * (tw + gap), top, tw, th]; });
   const up = gy - gh / 2, down = gy + gh / 2, right = gx + gw / 2, under = top + th, bend = (under + up) / 2;
@@ -31,15 +32,17 @@ function arrange(W, H) {
     permissions: `M${gx} ${up}V${under}`,
     local: `M${gx + gw * .28} ${up}V${bend + 10}Q${gx + gw * .28} ${bend} ${gx + gw * .28 + 10} ${bend}H${left + inside - tw / 2 - 10}Q${left + inside - tw / 2} ${bend} ${left + inside - tw / 2} ${bend - 10}V${under}`,
     search: `M${gx} ${down}V${sy}`,
-    audit: `M${gx + gw * .3} ${down}V${ay + ah / 2 - 10}Q${gx + gw * .3} ${ay + ah / 2} ${gx + gw * .3 + 10} ${ay + ah / 2}H${left + inside - aw}`,
+    librarian: `M${gx} ${down}V${ay}`,
+    shelf: `M${gx} ${ay + ah}V${sy}`,
+    audit: `M${gx + gw * .42} ${down}V${ay + ah / 2 - 10}Q${gx + gw * .42} ${ay + ah / 2} ${gx + gw * .42 + 10} ${ay + ah / 2}H${left + inside - aw}`,
     external: `M${right} ${gy}H${ox - 14}Q${ox} ${gy} ${ox} ${gy - 14}V${gy - away + oh / 2}`,
     web: `M${right} ${gy}H${ox - 14}Q${ox} ${gy} ${ox} ${gy + 14}V${gy + away - oh / 2}`,
   };
-  return { W, H, wall, left, inside, gap, tw, sy, sh, gx, gy, down, ox, box, roads };
+  return { W, H, wall, left, inside, gap, tw, sy, sh, gx, gy, down, desk: ay + ah, ox, box, roads };
 }
 const SHELVES = ["everyone", "sales", "privileged"];
 const LOCK = ["M4 7V5a4 4 0 0 1 8 0v2M3 7h10v7H3z", "M4 7V5a4 4 0 0 1 7.500-2M3 7h10v7H3z"];  // shut, open
-const USUAL = ["Who", "Access", "Understand", "Find", "Decide", "Answer", "Reply"];  // the timeline before the real steps are known
+const USUAL = ["Who", "Access", "Understand", "Find", "Pick", "Decide", "Answer", "Reply"];  // the timeline before the real steps are known
 const short = (text, n = 28) => (text.length > n ? text.slice(0, n - 1).trimEnd() + "…" : text);
 
 // Breaks a text into at most `most` lines of about n letters; SVG text does not wrap by itself.
@@ -52,57 +55,89 @@ function wrap(text, n, most) {
   return lines;
 }
 
+// Two questions in one message are answered side by side, so their steps arrive mixed. Each kind becomes one trip, and what
+// comes after a second look stays apart from the first.
+function tidy(steps) {
+  const out = [], near = new Map();
+  let looked = false;
+  for (const s of steps) {
+    looked ||= !!s.again;
+    const key = JSON.stringify([s.step, looked, s.where, s.query, s.queries]), old = near.get(key);
+    if (old) {
+      old.ms = (old.ms || 0) + (s.ms || 0);
+      if (s.chunks) { old.chunks = [...(old.chunks || []), ...s.chunks]; old.left_out = (old.left_out || 0) + (s.left_out || 0); }
+      if (s.label === "restricted") old.label = s.label;
+      if (s.state === "failed" || old.state !== "failed") old.state = s.state;
+      continue;
+    }
+    if (!["search", "route", "model"].includes(s.step)) near.clear();
+    const one = { ...s };
+    near.set(key, one); out.push(one);
+  }
+  return out;
+}
+
 // Steps in, beats out. Each beat holds the whole picture at its end, so any beat can be shown on its own.
-function makeBeats(steps, { question, answer, person, used, docs = [], confirm }) {
+function makeBeats(steps, { question, answer, person, used, docs = [], confirm, shelves = [] }) {
   const docOf = Object.fromEntries(docs.map((d) => [d.chunk_id, d.doc_id]));  // the steps name pieces of text, the shelves hold documents
-  const beats = [];
-  let now = { at: "you", open: null, picked: [], door: "idle", doorsays: "", gate: "", facts: { shelves: "–", docs: "–", by: "–", left: "Nothing" } }, last = "";
+  const beats = [], list = tidy(steps), lastLook = list.findLast((s) => s.step === "search");
+  let now = { at: "you", open: null, picked: [], door: "idle", doorsays: "", gate: "", facts: { shelves: "–", lib: "–", docs: "–", by: "–", left: "Nothing" } }, compared = 0, given = 0, decided = "";
   const fact = (more) => ({ facts: { ...now.facts, ...more } });
   const both = (old, out) => { const one = out ? "External model" : "Local model"; return ["–", "Nothing", one].includes(old) ? one : "Local + external model"; };
   const also = (old, more) => (["–", "Nothing", more].includes(old) ? more : `${old} + ${more[0].toLowerCase()}${more.slice(1)}`);
   const add = (s, name, say, change, trips = []) => {
     if (now.door === "open" && !now.keep) now = { ...now, door: "idle", doorsays: "" };  // an open door shuts after each trip
-    now = { ...now, keep: false, ...change };
+    now = { ...now, keep: false, also: "", ...change };
     beats.push({ ...now, step: s.step, name, say, ms: s.ms, trips, failed: s.state === "failed" });
   };
   const papers = () => (now.picked.length ? count(now.picked.length, "document") : "question");
-  for (const s of steps) {
-    const key = JSON.stringify([s.step, s.where, s.query, s.queries]);
-    if (key === last && beats.length) { beats.at(-1).ms += s.ms || 0; continue; }  // the same trip again, for another part of the message
-    last = key;
+  for (const [i, s] of list.entries()) {
     if (s.step === "identity") {
       add(s, "Who", `“${short(question, 75)}” arrives at the gateway. Keycloak confirms who is asking.`, { at: "identity", gate: `${person} ✓` },
         [["you", 1, question, "ask"], ["identity", 0, "Who is this?", "ask"], ["identity", 1, `${person} ✓`, "ok"]]);
     } else if (s.step === "permissions") {
-      const open = (s.names || []).map((n) => n.split(":")[1]).filter((n) => SHELVES.includes(n));
-      add(s, "Access", open.length < 3 ? `OpenFGA says which shelves are open for this person: ${open.length} of 3. The others stay locked, for the search as well.`
+      // a big company has many containers on each shelf; the server has sorted them
+      const names = s.names || [], open = names.length && !names.some((n) => n.startsWith("demo:")) ? shelves : names.map((n) => n.split(":")[1]).filter((n) => SHELVES.includes(n));
+      if (names.length && !open.length) add(s, "Access", `OpenFGA lists the ${count(s.containers ?? names.length, "source")} this person may read. Nothing else is searched.`, { at: "permissions", open, gate: "knows the limits" });
+      else add(s, "Access", open.length < 3 ? `OpenFGA says which shelves are open for this person: ${open.length} of 3. The others stay locked, for the search as well.`
         : "OpenFGA says this person may read all three shelves.", { at: "permissions", open, gate: `${open.length} of 3 shelves open`, ...fact({ shelves: `${open.length} of 3` }) },
       [["permissions", 0, "What may they read?", "ask"], ["permissions", 1, `${open.length} of 3 shelves`, "ok"]]);
     } else if (s.step === "understand") {
       const clean = s.question || question;
-      add(s, "Understand", clean.toLowerCase().replace(/\W/g, "") === question.toLowerCase().replace(/\W/g, "") ? "The local model reads the question. It is already clear."
-        : `The local model tidies the question: “${short(clean, 105)}”`, { at: "local", gate: "question is clear" },
+      add(s, "Understand", s.parts > 1 ? `The librarian finds ${s.parts} questions in the message, with the help of the local model. Each gets its own search: “${short(clean, 105)}”` : clean.toLowerCase().replace(/\W/g, "") === question.toLowerCase().replace(/\W/g, "") ? "The librarian reads the question. It is already clear."
+        : `The librarian works out what is meant, with the help of the local model: “${short(clean, 105)}”`, { at: "local", also: "librarian", gate: s.parts > 1 ? `${s.parts} questions` : "question is clear" },
       [["local", 0, question, "ask"], ["local", 1, clean, "ask"]]);
     } else if (s.step === "search") {
       const picked = [...new Set((s.chunks || []).map((c) => docOf[c.id] || c.id))], strict = (s.chunks || []).some((c) => c.label === "restricted");
-      add(s, "Find", picked.length ? `Only the open shelves are searched. ${count(picked.length, "document")} come${picked.length === 1 ? "s" : ""} closest to the question${strict ? ", and at least one is restricted" : ""}.`
-        : "Only the open shelves are searched. Nothing there fits the question.", { at: "search", picked, strict, ...fact({ docs: String(picked.length) }), gate: picked.length ? `holds ${count(picked.length, "document")}` : "nothing fits" },
-      [["search", 0, "Search the open shelves", "ask"], ...(picked.length ? [["docs", 1, picked, "doc"]] : [["search", 1, "Nothing fits", "no"]])]);
+      const texts = (s.chunks || []).length, seen = texts + (s.left_out || 0), all = [...new Set([...(s.again ? now.picked : []), ...picked])];
+      compared += seen; given += texts;
+      const lib = fact({ docs: String(all.length), lib: `${given} of ${compared} texts` });
+      if (s.again) add(s, "Look again", picked.length ? `The first texts were not enough, so the librarian goes back to the open shelves with other words. It comes back with ${count(texts, "new text")}.`
+        : "The first texts were not enough, so the librarian goes back to the open shelves with other words. Nothing new fits.",
+      { at: "search", also: "librarian", picked: all, strict: now.strict || strict, ...lib, gate: picked.length ? `holds ${count(all.length, "document")}` : "nothing new" },
+      [["librarian", 0, "Not enough yet", "ask"], ["shelf", 0, "Other words", "ask"], ...(picked.length ? [["docs", 1, picked, "doc"], ["librarian", 1, `${count(texts, "new text")}`, strict ? "strict" : "doc"]] : [["search", 1, "Nothing new", "no"]])]);
+      else add(s, "Find", picked.length ? `The librarian searches only the open shelves, by words and by meaning, and comes back with ${count(seen, "text")}.`
+        : "The librarian searches only the open shelves. Nothing there fits the question.", { at: "search", also: "librarian", picked, strict, ...fact({ lib: count(compared, "text") }), gate: picked.length ? "waits for the texts" : "nothing fits" },
+      [["librarian", 0, "Please find this", "ask"], ["shelf", 0, "Open shelves only", "ask"], ...(picked.length ? [["docs", 1, picked, "doc"]] : [["search", 1, "Nothing fits", "no"]])]);
+      if (!s.again && picked.length) add({ step: "pick" }, "Pick", `The librarian compares each text with the question, opens the best documents to read on, and keeps the best ${texts} of ${seen}, from ${count(picked.length, "document")}${strict ? ". At least one is restricted" : ""}.`,
+        { at: "librarian", ...lib, gate: `holds ${count(picked.length, "document")}` }, [["librarian", 1, `Best ${texts} of ${seen}`, strict ? "strict" : "doc"]]);
       const shut = SHELVES.filter((a) => now.open && !now.open.includes(a));
-      if (shut.length && REFUSED.test(answer)) add({ step: "blocked" }, "Locked", "The locked shelves were never searched. The reply is the same whether or not something is there, so it gives nothing away.",
+      if (s === lastLook && shut.length && REFUSED.test(answer)) add({ step: "blocked" }, "Locked", "The locked shelves were never searched. The reply is the same whether or not something is there, so it gives nothing away.",
         { at: "shelves", gate: "did not look there" }, [["blocked", 0, shut, "strict"]]);
     } else if (s.step === "route") {
-      const inside = s.where === "local";
+      const inside = s.where === "local", same = `${s.label} ${s.where}`;
+      if (decided === same) continue;  // after a second look the same choice needs no second scene
+      decided = same;
       add(s, "Decide", s.label === "public" ? "No company document is needed. The question and web pages may use the door, documents may not."
         : inside ? `The strictest document is ${s.label}, so the door shuts. Only the local model may read these documents.`
           : `Nothing here is restricted, so the ${standIn ? "external route" : "external model"} may be used.`,
       { at: "gateway", door: inside ? "shut" : "open", doorsays: inside ? "Shut: restricted" : s.label === "public" ? "Search words only" : "Not restricted", keep: true, gate: inside ? "stays inside" : "door may open" });
     } else if (s.step === "model") {
-      const out = s.where === "external", at = out ? "external" : "local";
-      add(s, "Answer", out ? `The gateway sends the question and ${papers()} through the door. The external model writes the answer.`
+      const out = s.where === "external", at = out ? "external" : "local", more = list.slice(i).some((x) => x.again);  // it did not answer everything
+      add(s, more ? "Read" : "Answer", more ? `The ${out ? "external" : "local"} model reads ${papers()}. Something is still missing, so the gateway will look once more.${out ? "" : " Nothing leaves the company."}` : out ? `The gateway sends the question and ${papers()} through the door. The external model writes the answer.`
         : `The gateway hands the question and ${papers()} to the local model. Nothing leaves the company.`,
       { at, ...fact({ by: both(now.facts.by, out), left: out ? also(now.facts.left, now.picked.length ? `Question, ${papers()}` : "The question") : now.facts.left }), door: out ? "open" : now.strict ? "shut" : "idle", doorsays: out ? "Not restricted" : now.strict ? "Shut: restricted" : "", gate: "checks the answer" },
-      [[at, 0, `Question + ${papers()}`, now.strict ? "strict" : "doc"], [at, 1, "Answer", "ok"]]);
+      [[at, 0, `Question + ${papers()}`, now.strict ? "strict" : "doc"], more ? [at, 1, "Not enough yet", "no"] : [at, 1, "Answer", "ok"]]);
     } else if (s.step === "plan") {
       const queries = s.queries || [];
       if (s.asked_first) { add(s, "Ask first", "The search has a name in it, so the door stays shut. The person sees the exact search words first and decides.", { at: "gateway", door: "shut", doorsays: "Waits for a yes", keep: true, gate: "asks the person first" }); continue; }
@@ -260,7 +295,7 @@ const Stage = (() => {
     $("doorsays").textContent = b.doorsays || ""; $("doorsays").setAttribute("class", b.door || "idle");
     $("sub-gateway").textContent = b.gate || PLACES.gateway[2];
     $("name-you").textContent = person;
-    const f = b.facts || { shelves: `${open.length} of 3`, docs: "–", by: "–", left: "–" };
+    const f = b.facts || { shelves: `${open.length} of 3`, lib: "–", docs: "–", by: "–", left: "–" };
     for (const [k, v] of Object.entries(f)) { const e = $("fact-" + k); if (e.textContent !== v) { e.textContent = v; e.parentElement.classList.toggle("fresh", v !== "–"); } }
     $("fact-left").parentElement.dataset.is = f.left === "Nothing" ? "good" : f.left === "–" ? "" : "out";
     follow(b.at);
@@ -297,13 +332,13 @@ const Stage = (() => {
     if (road === "blocked") {  // from the desk to every locked shelf, against it, and back
       return Promise.all(load.map((shelf, i) => {
         const x = at0.left + SHELVES.indexOf(shelf) * (at0.tw + at0.gap) + at0.tw / 2, top = at0.sy - 14;
-        return fly(`M${at0.gx} ${at0.down}L${x} ${top}v-9v9v-9v9L${at0.gx} ${at0.down}`, 0, "Locked", cls, mine, i * 200 / speed, 1900);
+        return fly(`M${at0.gx} ${at0.desk}L${x} ${top}v-9v9v-9v9L${at0.gx} ${at0.desk}`, 0, "Locked", cls, mine, i * 200 / speed, 1900);
       }));
     }
     if (road !== "docs") return fly(at0.roads[road], back, load, cls, mine);
     await Promise.all(load.slice(0, 5).map((id, i) => {
       const t = tiles[id] || { x: at0.gx, y: at0.sy };
-      return fly(`M${t.x} ${t.y}Q${t.x} ${at0.sy - 14} ${at0.gx} ${at0.down}`, 0, known[id] || "Document", svg.querySelector("#shelf-privileged")?.contains(t.g) ? "strict" : "doc", mine, i * 130 / speed);
+      return fly(`M${t.x} ${t.y}Q${t.x} ${at0.sy - 14} ${at0.gx} ${at0.desk}`, 0, known[id] || "Document", svg.querySelector("#shelf-privileged")?.contains(t.g) ? "strict" : "doc", mine, i * 130 / speed);
     }));
   }
 
@@ -356,7 +391,7 @@ const Stage = (() => {
       beats = []; at = -1; strip(sofar.map((x) => x.name)); buttons();
       if (!b) return;
       paint({ ...b, gate: "working" });
-      tell(act || "Working", `${DOING[steps.at(-1).step] || "Working"}…`, "");
+      tell(act || "Working", `${doing(steps.at(-1))}…`, "");
     },
     // Resolves true when it was shown to the end, false when another question took its place.
     replay(steps, facts) {

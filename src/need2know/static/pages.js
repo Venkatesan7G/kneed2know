@@ -203,11 +203,11 @@ function startDemo() {
       if (!tourNow) Stage.act("");
       $("page-demo").querySelector(".verdict")?.remove(); $("page-demo").querySelector(".again")?.remove();
       shown = Promise.resolve(true);
-      const mine = asking = { question, answer: "", persona, person: persona === "staff" ? "Employee" : "Privileged" };
+      const mine = asking = { question, answer: "", persona, shelves: [...readable()], person: persona === "staff" ? "Employee" : "Privileged" };
       const out = await api("/ui/demo/ask", { persona, question, web, history: tourNow ? [] : history, names_ok }, extra).catch((err) => { if (!extra.signal.aborted) setRole(); throw err; });  // no frozen picture
       Object.assign(mine, { answer: out.answer, used: [...new Set(out.sources.map((s) => s.doc_id))], docs: out.sources, confirm: !!out.confirm });
       drawDocs();
-      if (persona === "staff" && REFUSED.test(out.answer) && !tourNow) out.hint = "Some shelves are locked for an ordinary employee. Ask the same as Privileged and compare.";
+      if (persona === "staff" && REFUSED.test(out.answer) && !tourNow) out.hint = "Either no document covers this, or it is on a locked shelf. The app never says which, so nobody can find out what exists. Ask the same as Privileged and compare.";
       return out;
     },
     onSteps(steps, live) {
