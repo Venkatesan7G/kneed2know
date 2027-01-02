@@ -92,8 +92,9 @@ def now() -> datetime:
     return datetime.now(ZoneInfo(current.timezone))
 
 
-def background() -> str:
-    """One line for the model, so "tomorrow", "here" and prices mean something."""
+def background(place: bool = True) -> str:
+    """One line for the model, so "tomorrow", "here" and prices mean something. `place` is for the world outside: with it, a small model
+    says that a rule from a document holds "in Hamburg"."""
     s = current
-    return (f"It is {now():%A, %d %B %Y, %H:%M}. Unless the question says otherwise, it is about {s.city}, "
-            f"{COUNTRIES[s.country]}, prices are in {s.currency} and units are {s.units}. Answer in {LANGUAGES[s.language]}.")
+    where = f"Unless the question says otherwise, it is about {s.city}, {COUNTRIES[s.country]}, prices" if place else "Prices"
+    return (f"It is {now():%A, %d %B %Y, %H:%M}. {where} are in {s.currency} and units are {s.units}. Answer in {LANGUAGES[s.language]}.")

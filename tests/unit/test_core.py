@@ -77,7 +77,7 @@ def test_an_answer_records_what_it_took():
 
 
 def test_a_flame_graph_holds_names_of_functions_only():
-    assert re.fullmatch(r"[\w.<>]+ \([\w./-]+\.py\)(;[\w.<>]+ \([\w./-]+\.py\))*", trace.where(sys._getframe()))
+    assert re.fullmatch(r"[\w.<>]+ \([\w./-]+\.py:\d+\)(;[\w.<>]+ \([\w./-]+\.py:\d+\))*", trace.where(sys._getframe()))
 
 
 def test_clocks_may_differ_a_little():

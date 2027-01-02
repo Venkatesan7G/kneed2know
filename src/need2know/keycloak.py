@@ -34,7 +34,7 @@ class Keycloak:
         out = []
         for u in self._call("GET", "/users", params={"max": 500}):
             mapped = self._call("GET", f"/users/{u['id']}/role-mappings/realm")
-            out.append({"id": u["id"], "username": u["username"],
+            out.append({"id": u["id"], "username": u["username"], "enabled": u.get("enabled", True),
                         "roles": sorted(r["name"] for r in mapped if r["name"] in ROLES)})
         return out
 

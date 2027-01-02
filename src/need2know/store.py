@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS chunks (
   text text NOT NULL, embedding vector(384) NOT NULL,
   tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED);
 CREATE INDEX IF NOT EXISTS chunks_container ON chunks (container_id);
+CREATE INDEX IF NOT EXISTS chunks_doc ON chunks (doc_id);
 CREATE INDEX IF NOT EXISTS chunks_words ON chunks USING gin (tsv);
 CREATE TABLE IF NOT EXISTS audit_log (
   n bigserial PRIMARY KEY, request_id text NOT NULL, person text NOT NULL, agent text NOT NULL,
@@ -54,7 +55,7 @@ HASHED = ("request_id", "person", "agent", "chunk_ids", "label", "model_version"
 # IS TRUE keeps the word index out of it: that finds locked texts first and drops them after, and the time taken shows how many.
 # || '' unpacks a long text once and not again for every word
 SEARCH = f"""
-WITH v AS (SELECT chunk_id, row_number() OVER (ORDER BY embedding <=> %(vec)s::vector) AS r FROM chunks
+WITH v AS (SELECT chunk_id, row_number() OVER (ORDER BY embedding <=> %(vec)s::vector, chunk_id) AS r FROM chunks
       WHERE container_id = ANY(%(containers)s) ORDER BY r LIMIT 100),
 w AS (SELECT quote_literal(l)::tsquery AS q FROM unnest(tsvector_to_array(to_tsvector('english', %(query)s))) l),
 a AS MATERIALIZED (SELECT chunk_id, tsv || '' AS tsv FROM chunks WHERE container_id = ANY(%(containers)s)
@@ -72,6 +73,13 @@ LEFT JOIN chunks h1 ON h1.chunk_id = regexp_replace(c.chunk_id, '#[^#]*$', '#0')
   AND h1.container_id = c.container_id AND h1.label = c.label
 ORDER BY score DESC, c.chunk_id LIMIT %(limit)s
 """
+
+
+# Whole documents, with the same title and the same filter as the search.
+PIECES = f"""SELECT {', '.join('c.' + x for x in FIELDS.split(', '))}, CASE WHEN h1.chunk_id <> c.chunk_id THEN left(h1.text, 160) END AS title
+FROM chunks c LEFT JOIN chunks h1 ON h1.chunk_id = regexp_replace(c.chunk_id, '#[^#]*$', '#0') AND h1.doc_id = c.doc_id
+  AND h1.container_id = c.container_id AND h1.label = c.label
+WHERE c.container_id = ANY(%s) AND c.doc_id = ANY(%s) ORDER BY c.chunk_id LIMIT 60"""
 
 
 def digest(record: dict) -> str:
@@ -143,7 +151,7 @@ class Store:
         self.run("INSERT INTO attempts (person, agent, question, documents) VALUES (%s, %s, %s, %s)",
                  (person, agent, question, Jsonb(documents)))
 
-    def recent(self, person: str, agent: str, limit: int = 5) -> list[dict]:
+    def recent(self, person: str, agent: str, limit: int = 12) -> list[dict]:
         """What this person asked lately through this app, newest first."""
         return [r["data"] for r in self.rows("SELECT data - 'flame' AS data FROM traces WHERE at > now() - interval '30 minutes' AND data->>'person' = %s"
                                              " AND data->>'agent' = %s ORDER BY n DESC LIMIT %s", (person, agent, limit))]
@@ -166,7 +174,26 @@ class Store:
 
     def add(self, chunk: dict) -> None:
         with self.connect() as db:
-            db.execute(
+            self._add(db, chunk)
+
+    def replace(self, container: str, doc_id: str, chunks: list[dict]) -> None:
+        """A new version of a document, all of it or nothing."""
+        with self.connect() as db:
+            db.execute("DELETE FROM chunks WHERE container_id = %s AND doc_id = %s", (container, doc_id))
+            for chunk in chunks:
+                self._add(db, chunk)
+
+    def swap_samples(self, containers: list[str], chunks: list[dict], name: str) -> None:
+        """Another sample company, all of it or nothing: stopped halfway, the demo had documents of none."""
+        with self.connect() as db:
+            db.execute("DELETE FROM chunks WHERE source_type = 'demo' AND container_id = ANY(%s)", (containers,))
+            for chunk in chunks:
+                self._add(db, chunk)
+            db.execute("INSERT INTO settings VALUES ('demo_set', %s) ON CONFLICT (key) DO UPDATE SET value = excluded.value", (Jsonb(name),))
+
+    @staticmethod
+    def _add(db, chunk: dict) -> None:
+        db.execute(
                 "INSERT INTO chunks (chunk_id, doc_id, container_id, label, source_type, created_at, text, embedding)"
                 " VALUES (%(chunk_id)s, %(doc_id)s, %(container_id)s, %(label)s, %(source_type)s, %(created_at)s,"
                 " %(text)s, %(embedding)s::vector) ON CONFLICT (chunk_id) DO UPDATE SET doc_id = excluded.doc_id,"
@@ -177,6 +204,10 @@ class Store:
         with self.connect() as db:
             return db.execute(SEARCH, {"query": query, "vec": vector, "containers": containers,
                                        "limit": limit}, prepare=False).fetchall()  # a plan made for any person is slow for each
+
+    def pieces(self, doc_ids: list[str], containers: list[str]) -> list[dict]:
+        """All of some documents, as far as these containers go."""
+        return self.rows(PIECES, (containers, doc_ids))
 
     def get(self, chunk_id: str, containers: list[str]) -> dict | None:
         with self.connect() as db:

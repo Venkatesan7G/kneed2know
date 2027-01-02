@@ -1,5 +1,6 @@
 import pytest
 
+from need2know import models
 from need2know.models import Unavailable, route, strictest
 
 BOTH = {"LOCAL_MODEL_URL": "http://l", "LOCAL_MODEL": "l", "EXTERNAL_MODEL_URL": "http://e", "EXTERNAL_MODEL": "e"}
@@ -20,3 +21,9 @@ def test_only_low_labels_leave_the_company(label, name):
 def test_no_local_model_means_refusal_not_external():
     with pytest.raises(Unavailable):
         route("restricted", {"EXTERNAL_MODEL_URL": "http://e", "EXTERNAL_MODEL": "e"})
+
+
+def test_only_a_model_on_another_server_counts_as_external():
+    outside = models.Model("http://e", "e")
+    assert models.where(outside, BOTH) == "external"
+    assert models.where(outside, {**BOTH, "LOCAL_MODEL_URL": "http://e"}) == "local"  # the stand-in of start.sh

@@ -1,6 +1,7 @@
 """Everything only the web pages use: admin, demo, traces, metrics, the API list."""
 import os
 import re
+import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -56,7 +57,7 @@ class DemoQuestion(settings.Input):
     persona: Literal["staff", "privileged"]
     question: str = Field(min_length=1, max_length=4_000)
     web: bool = False
-    history: list[dict] = Field([], max_length=5)
+    history: list[dict] = Field([], max_length=10)
     names_ok: list[str] = Field([], max_length=50)
 
 
@@ -109,6 +110,10 @@ def router(core) -> APIRouter:
             raise HTTPException(403, "admins and privileged users only")
         return who[0]
 
+    def mine(who) -> str | None:
+        """Whose questions this person may look at: an admin everybody's (None), others their own."""
+        return None if holds(who, {"admin"}) else who[0].person
+
     Insider = Annotated[Any, Depends(insider)]
     Viewer = Annotated[Any, Depends(demo_viewer)]
 
@@ -132,6 +137,14 @@ def router(core) -> APIRouter:
         core.store.run("DELETE FROM extra_access WHERE person = %s", (person,))
         for name in sorted(names):
             core.store.run("INSERT INTO extra_access (person, source) VALUES (%s, %s)", (person, name))
+
+    def forget(person: str) -> None:
+        """Nothing of this name may be left for the next person who gets it: rights first, then e-mails and what was read."""
+        for c in {*core.permissions.containers(person), *(s["container"] for s in sources())}:
+            core.permissions.revoke(person, c)
+        set_extra(person, set())
+        core.store.run("DELETE FROM actions WHERE person = %s", (person,))
+        core.store.run("DELETE FROM reads WHERE person = %s", (person,))
 
     def known_sources(names: set[str]) -> None:
         if names - {s["name"] for s in sources()}:
@@ -158,9 +171,10 @@ def router(core) -> APIRouter:
                  "audience": known[c]["audience"] if c in known else None,
                  "documents": [d["doc_id"] for d in docs if d["container_id"] == c]} for c in allowed]
 
-    def recent_traces() -> list[dict]:
-        """Everyone's recent requests with their audit records."""
-        found = core.store.rows("SELECT n, at, data - 'flame' AS data FROM traces ORDER BY n DESC LIMIT 100")
+    def recent_traces(person: str | None) -> list[dict]:
+        """Recent requests with their audit records: of one person, or of everyone. Questions and file names of others are for admins."""
+        found = core.store.rows("SELECT n, at, data - 'flame' AS data FROM traces WHERE %(p)s::text IS NULL OR data->>'person' = %(p)s OR data->>'agent' = 'demo:' || %(p)s"
+                                " ORDER BY n DESC LIMIT 100", {"p": person})
         audit = core.store.rows("SELECT * FROM audit_log WHERE request_id = ANY(%s) ORDER BY n",
                                 ([t["data"].get("request_id", "") for t in found],))
         return [{**t, "audit": [{**a, "intact": digest(a) == a["hash"]} for a in audit
@@ -182,10 +196,24 @@ def router(core) -> APIRouter:
     def big_sync() -> None:
         redwood.sync(core.store, core.permissions, {f"demo-{p}": tuple(reads(p)) for p in ("staff", "privileged")})
 
+    changing = threading.RLock()  # a sync works from a list read at its start, and must not give back a right taken away meanwhile
+
+    def sync_people() -> list[dict]:
+        """Rights follow what Keycloak says now, also if a role was taken or a person disabled there and not on this page."""
+        with changing:
+            users = kc.users()
+            for u in users:
+                if u.get("enabled", True):
+                    sync(u["username"], u["roles"], keep_temporary=True)
+                else:
+                    for c in core.permissions.containers(u["username"]):
+                        core.permissions.revoke(u["username"], c)
+            return users
+
+    api.sync_people = sync_people  # type: ignore[attr-defined]
+
     def sync_all() -> int:
-        users = kc.users()
-        for u in users:
-            sync(u["username"], u["roles"], keep_temporary=True)
+        users = sync_people()
         for person, roles in PERSONAS.items():
             sync(person, roles)
         if big():
@@ -241,16 +269,17 @@ def router(core) -> APIRouter:
         return access(who[0].person)
 
     @api.get("/traces")
-    def all_traces(who: Insider):
-        return recent_traces()
+    def all_traces(who: Who, _: Insider):
+        return recent_traces(mine(who))
 
     @api.get("/traces/{number}/runs")
-    def runs(number: int, who: Insider):
+    def runs(number: int, who: Who, _: Insider):
         """This answer and other runs of the same question by the same person, newest first, to compare what they took."""
         return core.store.rows("SELECT t.n, t.at, t.data->'ms' AS ms, t.data->'version' AS version, t.data->'steps' AS steps, t.data->'calls' AS calls,"
                                " t.data->'cpu_ms' AS cpu_ms, t.data->'flame' AS flame FROM traces t JOIN traces one ON one.n = %s AND t.at > one.at - interval '30 days'"
                                " AND t.data->>'question' = one.data->>'question' AND t.data->>'person' = one.data->>'person'"
-                               " AND t.data->>'agent' = one.data->>'agent' ORDER BY t.n = one.n DESC, t.n DESC LIMIT 20", (number,))
+                               " AND t.data->>'agent' = one.data->>'agent' AND (%s::text IS NULL OR one.data->>'person' = %s OR one.data->>'agent' = 'demo:' || %s)"
+                               " ORDER BY t.n = one.n DESC, t.n DESC LIMIT 20", (number, *[mine(who)] * 3))
 
     @api.get("/api")
     def api_list(who: Insider, request: Request):
@@ -298,32 +327,37 @@ def router(core) -> APIRouter:
 
     @api.post("/admin/users", status_code=201)
     def add_user(body: NewUser, who: Admin):
-        if RESERVED.match(body.username):
-            raise HTTPException(400, "that name is reserved")
-        known_sources(body.sources)
-        checked(kc.create, body.username, body.password)
-        set_extra(body.username, body.sources)
-        kc.set_roles(kc.find(body.username), set(body.roles))
-        sync(body.username, body.roles)
-        log(who, f"create_user:{body.username}:{','.join(sorted(body.roles))}:{','.join(sorted(body.sources))}")
+        with changing:
+            if RESERVED.match(body.username):
+                raise HTTPException(400, "that name is reserved")
+            known_sources(body.sources)
+            log(who, f"create_user:{body.username}:{','.join(sorted(body.roles))}:{','.join(sorted(body.sources))}")
+            checked(kc.create, body.username, body.password)
+            forget(body.username)
+            set_extra(body.username, body.sources)
+            kc.set_roles(kc.find(body.username), set(body.roles))
+            sync(body.username, body.roles)
 
     @api.put("/admin/users/{username}/sources")
     def change_sources(username: str, body: Extra, who: Admin):
         """Data sources for this one person, beyond what the roles give."""
-        user = checked(kc.find, username)
-        known_sources(body.sources)
-        set_extra(username, body.sources)
-        sync(username, user["roles"], keep_temporary=True)
-        log(who, f"sources:{username}:{','.join(sorted(body.sources))}")
+        with changing:
+            user = checked(kc.find, username)
+            known_sources(body.sources)
+            log(who, f"sources:{username}:{','.join(sorted(body.sources))}")
+            set_extra(username, body.sources)
+            sync(username, user["roles"], keep_temporary=True)
 
     @api.put("/admin/users/{username}/roles")
     def change_roles(username: str, body: Roles, who: Admin):
-        user = checked(kc.find, username)
-        if username == who.person and "admin" not in body.roles:
-            raise HTTPException(400, "you cannot remove your own admin role")
-        kc.set_roles(user, set(body.roles))
-        sync(username, body.roles)
-        log(who, f"roles:{username}:{','.join(sorted(body.roles))}")
+        with changing:
+            user = checked(kc.find, username)
+            if username == who.person and "admin" not in body.roles:
+                raise HTTPException(400, "you cannot remove your own admin role")
+            log(who, f"roles:{username}:{','.join(sorted(body.roles))}")
+            sync(username, set(body.roles) & set(user["roles"]))  # what is taken away goes first: if a part fails now, nobody reads too much
+            kc.set_roles(user, set(body.roles))
+            sync(username, body.roles)
 
     @api.post("/admin/users/{username}/bump")
     def bump(username: str, body: Bump, who: Admin):
@@ -333,21 +367,20 @@ def router(core) -> APIRouter:
         added = [s for s in sources()
                  if can_see(have | {body.role}, s["audience"]) and not can_see(have, s["audience"])
                  and s["name"] not in extra(username)]  # a temporary grant would replace the lasting one
+        log(who, f"bump:{username}:{body.role}:{body.minutes}m")
         for s in added:
             core.permissions.grant(username, s["container"], until)
-        log(who, f"bump:{username}:{body.role}:{body.minutes}m")
         return {"sources": [s["name"] for s in added], "until": until.isoformat()}
 
     @api.delete("/admin/users/{username}")
     def remove_user(username: str, who: Admin):
-        if username == who.person:
-            raise HTTPException(400, "you cannot delete yourself")
-        user = checked(kc.find, username)
-        for s in sources():  # access first, including "everyone"
-            core.permissions.revoke(username, s["container"])
-        set_extra(username, set())
-        kc.delete(user)
-        log(who, f"delete_user:{username}")
+        with changing:
+            if username == who.person:
+                raise HTTPException(400, "you cannot delete yourself")
+            user = checked(kc.find, username)
+            log(who, f"delete_user:{username}")
+            forget(username)
+            kc.delete(user)
 
     @api.get("/admin/sources")
     def list_sources(who: Admin):
@@ -391,10 +424,8 @@ def router(core) -> APIRouter:
         rows = [{"chunk_id": f"{s['container']}/{filename}#{i}", "doc_id": filename, "container_id": s["container"],
                  "label": s["label"], "source_type": "upload", "created_at": datetime.now(UTC), "text": piece,
                  "embedding": embed.passage(piece)} for i, piece in enumerate(pieces)]
-        core.store.run("DELETE FROM chunks WHERE container_id = %s AND doc_id = %s", (s["container"], filename))
-        for row in rows:
-            core.store.add(row)
         log(who, f"add_document:{name}/{filename}")
+        core.store.replace(s["container"], filename, rows)
         return {"chunks": len(rows)}
 
     @api.delete("/admin/sources/{name}/documents")
@@ -441,10 +472,7 @@ def router(core) -> APIRouter:
 
     def load_samples(name: str) -> int:
         rows = [{**c, "embedding": embed.passage(c["text"])} for c in samples.chunks(name)]
-        core.store.run("DELETE FROM chunks WHERE source_type = 'demo' AND container_id = ANY(%s)", (list(DEMO),))
-        for row in rows:
-            core.store.add(row)
-        core.store.set_setting("demo_set", name)
+        core.store.swap_samples(list(DEMO), rows, name)
         return len(rows)
 
     @api.post("/admin/demo/load")

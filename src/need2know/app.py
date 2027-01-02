@@ -1,4 +1,5 @@
 """The gateway (docs/API.md). Order for every question: who, what may they see, search inside that, record."""
+import contextvars
 import hashlib
 import hmac
 import json
@@ -6,22 +7,27 @@ import logging
 import os
 import re
 import sys
+import threading
 import uuid
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from itertools import zip_longest
 from pathlib import Path
 from typing import Annotated
 
+import anyio.to_thread
 import jwt
 import psycopg
 from fastapi import Depends, FastAPI, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from psycopg_pool import PoolTimeout
 from pydantic import AfterValidator, AwareDatetime, Field
 from starlette.exceptions import HTTPException  # also what is raised for an unknown address
 
-from need2know import embed, fetch, mail, metrics, models, money, redwood, settings, ui, web
+from need2know import embed, fetch, librarian, mail, metrics, models, money, redwood, settings, trace, ui, web
 from need2know.auth import Caller, is_person, verify, verify_login
 from need2know.authz import Permissions, Unavailable
 from need2know.store import Store
@@ -33,19 +39,21 @@ permissions = Permissions(os.environ.get("OPENFGA_URL", ""), store.alone)
 OIDC_ISSUER = os.environ.get("OIDC_ISSUER", "")
 jwks = jwt.PyJWKClient(os.environ.get("OIDC_JWKS_URL", ""), timeout=5) if OIDC_ISSUER else None
 # The same words whether nothing exists or it exists but is not yours, so a refusal reveals nothing.
-NO_ACCESS = "This is not available with your access."
-REPEATED = f"{NO_ACCESS} If you need it for your work, ask your team lead or an admin for access."
+NO_ACCESS = "I found nothing about this in the documents you may read."  # the same words whether or not a locked one exists
+REPEATED = f"{NO_ACCESS} For something general, turn on internet search. If you need more documents for your work, ask your team lead or an admin."
 WEB_EMPTY = "I could not find that in your documents, and web search returned no pages just now. Try again in a few minutes."
 NOT_IN_DOCS = "I could not find that in your documents. Turn on internet search to look outside the company."
 KEPT_IN = ("This needs a word from your documents or an earlier answer, such as a place or a name. Those never go to the internet on "
            "their own. Choose one of these questions only if the word in it may be sent.")
 ASK_BACK = "I am not sure what to search the internet for. Did you mean one of these? You can change the words before they are sent."
+ASK_WORDS = "I found nothing about this in the documents you may read. I can search the internet, but your question is about your company. Nothing has been sent yet."
 ASK_NAME = "This search would send a name to the internet. Nothing has been sent yet."
 NOT_SENT = "I could not find that in your documents. Questions about the company itself are not sent to web search."
+ONLY_US = "I found nothing about this in the documents you may read. Only your company can know this, so I did not search the internet."
 NOT_COVERED = "Not covered by what I could read."
-NO_PART = "Not available with your access."  # like NO_ACCESS: the same words whatever exists
+NO_PART = "Nothing about this in the documents you may read."  # like NO_ACCESS: the same words whatever exists
 NOT_FOUND = "I could not find that in your documents or in the web results."
-EMPTY = {NO_ACCESS, WEB_EMPTY, NOT_IN_DOCS, NOT_SENT, NOT_FOUND}
+EMPTY = {NO_ACCESS, WEB_EMPTY, NOT_IN_DOCS, NOT_SENT, NOT_FOUND, ONLY_US}
 # below this a document has nothing to do with the question; the weakest real match among the samples scores -8.9
 RELEVANT = -9.5
 # The search is quick but rough, so rank these again. That costs most of the search time: on 120 benchmark questions the right
@@ -64,6 +72,15 @@ def warm_up() -> None:
         pass  # the first question loads it
 
 
+def keep_rights(over: threading.Event, every: float = 300) -> None:
+    """A role taken away in Keycloak itself counts here within minutes, not at the next start."""
+    while not over.wait(every):
+        try:
+            pages.sync_people()  # type: ignore[attr-defined]
+        except (Unavailable, psycopg.Error, PoolTimeout) as exc:  # the next round tries again, and whoever is down refuses questions anyway
+            logging.getLogger(__name__).warning("rights were not brought up to date: %s", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if len(TOKEN_SECRET) < 32 or len(ADMIN_TOKEN) < 16:
@@ -71,15 +88,20 @@ async def lifespan(_: FastAPI):
     mail.check_settings()
     store.setup()
     settings.use(settings.Settings.model_validate(store.setting("defaults") or {}))
+    # every running answer keeps one thread for seconds. With the usual 40, the pages would stand still for everybody once 40 people ask
+    anyio.to_thread.current_default_thread_limiter().total_tokens = 200
     embed.model()
-    embed.ranker()
+    embed.scores("is it ready", ["word " * n for n in range(5, 340, 12)])  # as many and as long as real ones, so nobody waits for the first time
     metrics.watch()
-    fetch.pool.submit(warm_up)
+    fetch.afterwards.submit(warm_up)
     try:
         permissions.setup()
     except Unavailable:
         pass  # start anyway and answer 503 until it is back
+    over = threading.Event()
+    threading.Thread(target=keep_rights, args=(over,), daemon=True).start()
     yield
+    over.set()
     store.pool.close()
 
 
@@ -112,10 +134,10 @@ def bearer(authorization: Annotated[str, Header()] = "") -> str:
     return token if scheme == "Bearer" else ""
 
 
-def refuse(reason: str, person: str = "", agent: str = "", action: str = "") -> str:
-    """Refusals are audited too, so that probing shows. Returns the request_id."""
+def refuse(reason: str, person: str = "", agent: str = "", action: str = "", read: Sequence[dict] = ()) -> str:
+    """Refusals are audited too, so that probing shows, with the texts a model had been given by then. Returns the request_id."""
     request_id = str(uuid.uuid4())
-    store.record(request_id, person, agent, [], "none", refused=reason, action=action)
+    store.record(request_id, person, agent, list(read), "unknown" if read else "none", refused=reason, action=action)
     return request_id
 
 
@@ -181,7 +203,7 @@ class Question(settings.Input):
     question: Text = Field(min_length=1, max_length=4_000)
     limit: int = Field(8, ge=1, le=20)
     web: bool = False  # off unless asked: the question itself leaves the company
-    history: list[Earlier] = Field([], max_length=5)  # earlier questions, so a follow-up makes sense
+    history: list[Earlier] = Field([], max_length=10)  # earlier questions, so a follow-up makes sense
     names_ok: list[Annotated[str, Field(max_length=200)]] = Field([], max_length=50)  # names the person agreed to send to web search
 
 
@@ -291,7 +313,7 @@ def search(body: Query, who: Annotated[Caller, Depends(caller)]):
 
 
 def reply(model: models.Model, question: str, texts: list[str], nothing: str, lookup=None, ask_public=None,
-          ask_docs=None) -> str:
+          ask_docs=None, asked: list[str] | None = None, may=None) -> str:
     """Each part of a message is answered on its own, company documents first.
 
     `lookup` (web search) is used only for a part the documents do not answer, or one about the outside world.
@@ -301,16 +323,21 @@ def reply(model: models.Model, question: str, texts: list[str], nothing: str, lo
         special = ask_public if public else ask_docs
         if part in before and not public and not web.stands_alone(part):  # "what is the exact amount": of what?
             part = f"{part} (asked right after: {before[part]})"
+        if not public and web.unheard(part, sources):
+            return ""
         text = special(part, sources) if special else models.ask(model, part, sources)
-        return "" if "NO_ANSWER" in text or models.no_answer(text, part, sources) else models.plain(text.strip())
+        if isinstance(text, models.Found):
+            return text
+        return "" if "NO_ANSWER" in text or models.no_answer(text, part, sources) or (not public and models.lacking(text)) else models.plain(text.strip())
 
-    asked = web.parts(question)
+    asked = asked or web.parts(question)
     before = {part: web.before(asked, i) for i, part in enumerate(asked) if i}
     answers = []
     for i, part in enumerate(asked):
         text = ask(part, texts) if texts and not (lookup and web.not_in_documents(part, texts)) else ""
-        partly = text if lookup and web.MISSING.search(text) else ""
-        if (not text or partly) and lookup and web.may_go_out(part):
+        ours = text if isinstance(text, models.Found) and text.partly else ""  # it stays, and the web adds what is missing
+        partly = ours or (text if lookup and not isinstance(text, models.Found) and web.MISSING.search(text) else "")
+        if lookup and (web.may_go_out(part) if partly else not text and (may or web.may_go_out)(part)):
             text = ""
             pages = lookup(web.query_for(asked, i))
             # unrelated documents beside the pages put a small model off, so mix them only if the part is about us
@@ -318,7 +345,7 @@ def reply(model: models.Model, question: str, texts: list[str], nothing: str, lo
                 if not text and pages:
                     text = ask(part, texts + pages if use_docs else pages, public=not use_docs)
             if text:  # never let something from the web read like a company fact
-                text = f"With web results: {text}"
+                text = f"{ours}\n\nWith web results: {text}" if ours else f"With web results: {text}"
             elif texts:  # a comparison the web cannot settle: at least give the company's side
                 text = partly or ask(part, texts)
         answers.append(text)
@@ -330,24 +357,146 @@ def reply(model: models.Model, question: str, texts: list[str], nothing: str, lo
                        for i, (part, text) in enumerate(zip(asked, answers), 1))
 
 
-def understand(body: Question) -> str:
-    """The question with its spelling fixed and "it" or "that" filled in. Always the local model: it sees what
-    was typed before, which may be confidential. If that fails, the question stays as typed."""
+def understand(body: Question) -> tuple[str, list[librarian.Need]]:
+    """The message with its spelling fixed and "it" or "that" filled in, and each thing it asks for. Always the local model: it sees
+    what was typed before, which may be confidential. If that fails, the message counts as typed."""
     if not body.history and web.clear(body.question):
-        return body.question
-    # an old answer helps with "the weather there"; otherwise its words only push the question the wrong way
-    points = re.search(r"^\W*and\b|\b(there|it|its|they|them|their|that|those|these|this(?! (?:year|month|week|quarter|morning|evening)))\b", body.question, re.IGNORECASE)
-    earlier = [(e.question, e.answer if points and i == len(body.history) else "") for i, e in enumerate(body.history, 1)]
+        return body.question, [librarian.Need(part) for part in web.parts(body.question)]
+    earlier = [(e.question[:300], e.answer[:400]) for e in body.history]  # what the model is shown; comparing with more costs seconds
     try:
-        return web.understood(models.understand(models.route("restricted"), body.question, earlier), body.question,
-                              [x for pair in earlier for x in pair])
+        out = models.understand(models.route("restricted"), body.question, earlier)
     except models.Unavailable:
-        return body.question
+        out = ""
+    if out.strip(" .:\n").upper() == "CHAT":
+        return body.question, []
+    return librarian.read_needs(out, body.question, earlier)
 
 
-def titled(chunk: dict) -> str:
-    """A piece from the middle of a document says little without the start of that document."""
-    return f"[{' '.join(chunk['title'].split())}]\n{chunk['text']}" if chunk.get("title") else chunk["text"]
+def from_documents(body: Question, who: Caller, t: Trace, needs: list[librarian.Need], allowed: list[str], nothing: str,
+                   before: list[str], read: dict[str, dict]) -> tuple[str, list[str], set[str], dict[str, models.Found]]:
+    """(answer, documents it stands on, models used, answer to each need). Each need gets its own texts and, if those do not answer it, one second look
+    with other words. `read` collects every text a model is given, so that the record has them even if this stops halfway."""
+    behind = {p["question"]: p.get("docs", []) for p in reversed(recent(t))} if body.history else {}
+    used: set[str] = set()
+    typed = " ".join([body.question, *(e.question[:300] for e in body.history)])  # comparing with more costs seconds
+    down = threading.Event()
+    needs, rest = needs[:librarian.MOST], needs[librarian.MOST:]
+
+    def fetch(need: librarian.Need, more: str = "", had: Sequence[dict] = ()) -> list[dict]:
+        ask, again = settings.expand(need.ask), bool(more)
+        # the last answers count even if nothing points to them: people stay on a subject without saying so
+        meant = [body.history[i] for i in need.back] or body.history[-1:]
+        talked, near = ([d for e in some for d in behind.get(e.question, [])][:3] for some in (meant, body.history[:-4:-1]))
+        if not librarian.told(need.ask, body.question.lower()):
+            more = f"{more} {body.question[:300]}".strip()  # "what about sick days" became a question on holidays
+        if need is not needs[0] and librarian.POINTS.search(need.ask):
+            more = f"{more} {needs[0].ask}".strip()  # "what can that customer use"
+        with t.step("search") as s:
+            if again:  # first, so that somebody who is waiting sees it
+                s["again"] = more if ask == need.ask else "other words"  # the meaning of a company word is never shown
+            ranked = [c for c in librarian.gather(ask, store, allowed, talked, more, near) if c["chunk_id"] not in {x["chunk_id"] for x in had}]
+            chunks = librarian.pick(ranked, talked, body.limit if "limit" in body.model_fields_set else librarian.TEXTS)
+            store.note_reads(who.person, who.agent, chunks)
+            s.update(chunks=[{"id": c["chunk_id"], "label": c["label"]} for c in chunks], left_out=max(0, len(ranked) - len(chunks)))
+        read.update({c["chunk_id"]: c for c in chunks})
+        return chunks
+
+    def answer(need: librarian.Need, chunks: list[dict]) -> tuple[models.Found, list[str]]:
+        ask = settings.expand(need.ask)
+        told = "".join(f"Earlier question: {e.question[:300]}\nEarlier answer: {' '.join(e.answer.split())[:600]}\n"
+                       for e in (body.history[i] for i in need.back) if e.answer)
+        only_this = "Answer only this" if len(needs) > 1 else "Answer this"
+        # with its whole message if the question points to another one in it: "who owns KfW, and what do we want from them"
+        points = len(needs) > 1 and need is not needs[0] and librarian.POINTS.search(need.ask)
+        put = f"{told}The person now wrote: {body.question[:600]}\n{only_this}: {ask}" if told or points or need.ask not in body.question else ask
+        # an earlier answer and the meaning of a company word may be confidential, and so may what is repeated from an answer
+        private = bool(told) or ask != need.ask or (any(e.answer for e in body.history)
+                                                    and (bool(web.DOUBTS.search(body.question)) or not web.known(need.ask, typed)))
+        best: tuple[models.Found, list[str]] = (models.Found(), [])
+        clear = any(c["score"] > librarian.CLEAR for c in chunks)
+        if body.web and (web.ONLINE.search(body.question) or (web.LAW.search(need.ask) and not web.COMPANY.search(need.ask))
+                         or (not clear and web.not_in_documents(need.ask, [librarian.titled(c) for c in chunks]))):
+            return best  # the person wants the world outside
+        for look in range(2):
+            if not chunks:
+                break
+            with t.step("route") as s:
+                # the strictest text for any part of the message decides for all: its questions belong together
+                label = models.strictest([*(c["label"] for c in list(read.values())), *before, *(["restricted"] if private else [])])
+                model = models.route(label)
+                s.update(label=label, model=model.name, where=models.where(model))
+            with t.step("model") as s:
+                s.update(model=model.name, where=models.where(model))
+                texts = [librarian.titled(c) for c in chunks]
+                if down.is_set():
+                    raise models.Unavailable("it just failed for another question")
+                try:
+                    try:
+                        out = models.ask(model, put, texts)
+                    except models.Unavailable:
+                        if models.where(model) == "local":
+                            raise
+                        model = models.route("restricted")  # the one in the house may read everything
+                        s.update(model=model.name, where=models.where(model))
+                        out = models.ask(model, put, texts)
+                except BaseException:
+                    down.set()
+                    raise
+                used.add(model.name)
+                # an answer on a name that is in none of its texts is about somebody else
+                strangers = web.unheard(need.ask, [*texts, told])
+                good = models.Found() if strangers else models.judged(model, ask, out, texts)
+            if not good and not best[0] and not strangers and librarian.helps(out, ask, chunks):
+                near = models.Found(models.plain(out.strip()))
+                near.partly = True  # kept, but something better is still looked for
+                best = near, librarian.behind(out[:4000], chunks)
+            if good:
+                best = good, librarian.behind(out[:4000], chunks)
+                break
+            more = "" if look else librarian.look_again(out, ask) or models.other_words(model, ask)
+            # another model call only if this time something clearly fits
+            chunks = [c for c in fetch(need, more, chunks) if c["score"] > librarian.CLEAR] if more else []
+        return best
+
+    fetched = [fetch(n) for n in needs]
+    def beside(i: int, need: librarian.Need, texts: list[dict]) -> tuple[models.Found, list[str]]:
+        with trace.part(f"part {i}"):
+            return answer(need, texts)
+
+    def answers(some: list[librarian.Need], texts: list[list[dict]]) -> list[tuple[models.Found, list[str]]]:
+        if len(some) < 2:
+            return [answer(n, c) for n, c in zip(some, texts)]
+        # two at a time, as many as the model takes; each in a copy of this context, or its time would belong to no answer
+        with ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(contextvars.copy_context().run, beside, i, n, c) for i, (n, c) in enumerate(zip(some, texts), 1)]
+            try:
+                return [job.result() for job in jobs]
+            except BaseException:  # stopped, or the model is down: the waiting ones would only hit the same
+                pool.shutdown(cancel_futures=True)
+                raise
+
+    alone = list(zip(needs, fetched))
+    # a name that no text has must not sink the question it would be joined with
+    if not any(web.unheard(n.ask, [librarian.titled(c) for c in cs]) for n, cs in alone):
+        needs, fetched = librarian.together(needs, fetched, body.question)
+    found = answers(needs, fetched)
+    if body.web and len(needs) < len(alone):
+        # what is still open goes to the web one question at a time, so that words about the company do not leave with another one
+        joined = list(zip(needs, found))
+        again = [(n, c) for need, (text, _) in joined if not text or text.partly for n, c in alone if n.ask in need.ask and n.ask != need.ask]
+        needs = [n for need, _ in joined for n in ([x for x, _ in again if x.ask in need.ask] or [need])]
+        new = {n.ask: got for (n, _), got in zip(again, answers([n for n, _ in again], [c for _, c in again]))}
+        old = {n.ask: got for n, got in joined}
+        found = [new.get(n.ask) or old[n.ask] for n in needs]
+    docs = list(dict.fromkeys(d for _, ds in found for d in ds))
+    each = {n.ask: text for n, (text, _) in zip(needs, found)}
+    if not any(text for text, _ in found):
+        return from_documents(body, who, t, rest, allowed, nothing, before, read) if rest else (nothing, docs, used, {})
+    missing = NO_PART if nothing == NO_ACCESS else NOT_COVERED
+    parts: list[str] = [f"{i}. {n.ask}\n{text or missing}" for i, (n, (text, _)) in enumerate(zip(needs, found), 1)] if len(needs) > 1 else [found[0][0]]
+    if rest:
+        parts.append(f"I answer {librarian.MOST} questions at a time. Ask again for: {' '.join(n.ask for n in rest)}")
+    return "\n\n".join(parts), docs, used, each
 
 
 def look_up(question: str, allowed: list[str]) -> list[tuple[str, list[dict]]]:
@@ -365,7 +514,7 @@ def relevant(searches: list[tuple[str, list[dict]]], limit: int, web_too: bool =
     """The texts that fit best, in that order, without those that have nothing to do with the question. They only
     distract the model, and their labels would decide which model may answer although they are not needed.
     Without web search the best one always stays: the model may see what the score does not."""
-    each = [sorted(zip(embed.scores(part, [titled(c) for c in chunks]), chunks), key=lambda x: -x[0]) for part, chunks in searches]
+    each = [sorted(zip(embed.scores(part, [librarian.titled(c) for c in chunks]), chunks), key=lambda x: -x[0]) for part, chunks in searches]
     best, first = max((found[0] for found in each if found), key=lambda x: x[0], default=(0, {}))
     # next to a clear match, a weak one is noise; without one, a weak match may still be the answer
     floor = -6 if best > -5 else RELEVANT
@@ -396,7 +545,8 @@ def explain(t: Trace, asked: set[str]) -> str:
         if "search" not in steps or len(told) == 3:  # a question about the chat is not one of them
             continue
         meant = steps.get("understand", {}).get("question") or past["question"]
-        names = list(dict.fromkeys(c["id"].split("/")[-1].split("#")[0] for c in steps["search"].get("chunks", []) if c["id"] in still))
+        names = list(dict.fromkeys(c["id"].split("/")[-1].split("#")[0] for s in past["steps"] if s["step"] == "search"
+                                   for c in s.get("chunks", []) if c["id"] in still))
         lines = [f"You asked: \"{past['question']}\""]
         if meant.lower().strip(" ?") != past["question"].lower().strip(" ?"):
             lines.append(f"I took it as: \"{meant}\"")
@@ -419,6 +569,18 @@ def about_this_chat(who: Caller, t: Trace, asked: str, earlier: set[str]) -> dic
         store.record(request_id, who.person, who.agent, [], "about-this-chat")
     t.data.update(request_id=request_id, outcome="answered")
     return {"request_id": request_id, "answer": text, "label": "public", "model": "none", "sources": [], "understood": asked}
+
+
+SMALL_TALK = ("I am here to help. I answer questions from the documents you may read and show you which ones I used. "
+              "Just ask in your own words, for example about a rule, a customer or a date. If an answer missed the point, tell me what you were looking for.")
+
+
+def small_talk(who: Caller, t: Trace, asked: str) -> dict:
+    request_id = str(uuid.uuid4())
+    with t.step("audit"):
+        store.record(request_id, who.person, who.agent, [], "small-talk")
+    t.data.update(request_id=request_id, outcome="answered")
+    return {"request_id": request_id, "answer": SMALL_TALK, "label": "public", "model": "none", "sources": [], "understood": asked}
 
 
 NEED_RATE = "I could not find today's exchange rate without the internet. Turn on internet search and ask again. Only the rate is looked up, the amount is not sent."
@@ -459,9 +621,9 @@ def note_attempt(question: str, allowed: list[str], only: frozenset[str] | None,
         for part in web.parts(question) if locked else []:
             vector = embed.query(part)
             theirs = store.search(part, vector, allowed, 5) if allowed else []
-            best = max(embed.scores(part, [titled(c) for c in theirs]), default=-99.0)
+            best = max(embed.scores(part, [librarian.titled(c) for c in theirs]), default=-99.0)
             hidden = store.search(part, vector, locked, 8)
-            for score, c in zip(embed.scores(part, [titled(c) for c in hidden]), hidden):
+            for score, c in zip(embed.scores(part, [librarian.titled(c) for c in hidden]), hidden):
                 if score > max(RELEVANT, best + CLEARER):
                     found.setdefault(c["doc_id"], {"doc_id": c["doc_id"], "container": c["container_id"]})
         if found:
@@ -521,12 +683,13 @@ def run(body: Question, who: Caller, t: Trace, only: frozenset[str] | None = Non
     nothing = NOT_FOUND if body.web else NOT_IN_DOCS if full_access else NO_ACCESS
     earlier = {e.question for e in body.history}
     typed, chat = web.about_chat(body.question) if body.history else (body.question, "")
-    if typed and chat:
-        body = body.model_copy(update={"question": typed})
+    if chat and (typed or web.DOUBTS.search(body.question)):  # "you said three, isn't it four?" asks about the documents again
+        typed, chat = body.question, ""
     if body.web and body.history and body.history[-1].web and web.only_points(body.question):
         # "check online": the question before was already allowed on the web, so that one is meant
         body = body.model_copy(update={"question": body.history[-1].question, "history": body.history[:-1]})
     question = body.question
+    read: dict[str, dict] = {}  # every text a model was given, for the record
     try:
         if not typed:
             return about_this_chat(who, t, chat, earlier)
@@ -548,26 +711,37 @@ def run(body: Question, who: Caller, t: Trace, only: frozenset[str] | None = Non
             if only is not None:
                 allowed = [c for c in allowed if c in only]
             s.update(containers=len(allowed), names=sorted(allowed)[:20])
+        needs = [librarian.Need(question)]
         if allowed or body.web:
             with t.step("understand") as s:
-                s["question"] = question = understand(body)
-        # the meaning of company words may be confidential: for the search and the local model, never shown or sent
-        inside = settings.expand(question)
+                question, needs = understand(body)
+                if body.web and needs:  # what is searched outside is built from these words, so they are checked against the typed ones
+                    fair = web.understood(question, body.question, [x for e in body.history for x in (e.question[:300], e.answer[:400])])
+                    if fair != question:
+                        question, needs = fair, [librarian.Need(fair)]
+                # one question each: a name that no text has must not sink the other half, nor may words about the company leave with it
+                needs = [librarian.Need(part, n.back) for n in needs for part in web.parts(n.ask)]
+                s.update(question=question, parts=len(needs))
+            if not needs:  # hello, thanks, "what can you do": nothing to look up
+                # unless a text clearly fits: "I cut my finger, do I have to tell anyone" is about the safety rules
+                seen = librarian.gather(body.question, store, allowed, []) if allowed and len(body.question.split()) > 3 else []
+                if not seen or seen[0]["score"] <= librarian.CLEAR:
+                    return small_talk(who, t, body.question)
+                needs = [librarian.Need(body.question)]
+        inside = settings.expand(question)  # the meaning of company words may be confidential: never shown or sent
         # a word that only an earlier answer had may be confidential, so such a question stays with the local model
-        from_answers = any(e.answer for e in body.history) and not web.known(question, " ".join([body.question, *(e.question for e in body.history)]))
-        with t.step("search") as s:
-            searches = look_up(inside, allowed)
-            found_chunks = list({c["chunk_id"]: c for _, chunks in searches for c in chunks}.values())
-            chunks = relevant(searches, body.limit, body.web)
-            store.note_reads(who.person, who.agent, chunks)
-            label = models.strictest([c["label"] for c in chunks])
-            s.update(chunks=[{"id": c["chunk_id"], "label": c["label"]} for c in chunks],
-                     left_out=len(found_chunks) - len(chunks))
+        from_answers = any(e.answer for e in body.history) and (
+            bool(web.DOUBTS.search(body.question)) or not web.known(question, " ".join([body.question, *(e.question[:300] for e in body.history)])))
+        # the documents first, the same way for both positions of the switch. For somebody without any rights too: nothing is found, and it looks the same
+        text, docs, used_models, mine = from_documents(body, who, t, needs, allowed, nothing, before or [], read)
+        chunks = list(read.values())
+        label, found_chunks = models.strictest([c["label"] for c in chunks]), chunks
         request_id = str(uuid.uuid4())
         found: dict[str, dict] = {}
         looked: list[str] = []
         web_models: set[str] = set()
         unclear: list[str] = []
+        inner: list[str] = []  # what only the company can know
         held: dict[str, list[str]] = {"names": [], "searches": []}  # waits for the person's yes
 
         def asks_first(queries: list[str], places: bool = False) -> bool:
@@ -576,19 +750,28 @@ def run(body: Question, who: Caller, t: Trace, only: frozenset[str] | None = Non
                 held["searches"] += [q for q in queries if q not in held["searches"]]
             return bool(names)
 
-        # what may leave: this message, and earlier ones that were already sent to web search
-        sent = [w for e in body.history if e.web and (w := web.outside_words(e.question))]
+        # what may leave: this message, and earlier ones that were already sent to web search. Not if the switch was on, but the documents answered
+        stayed = {p["question"] for p in recent(t) if not any(x["step"] == "web" and x.get("query") for x in p.get("steps", []))} if body.web and body.history else set()
+        sent = [w for e in body.history if e.web and e.question not in stayed and (w := web.outside_words(e.question[:300]))]
+
+        def own_words_ok(part: str) -> bool:
+            """May a search be planned? One about the company only for a person, who sees the exact words first."""
+            return web.may_go_out(part) or ((is_person(who) or only is not None) and not web.DOUBTS.search(part))
 
         went = ""  # the wording of the part that was looked up last
 
         def lookup(part: str) -> list[str]:
             nonlocal went
+            if not web.WEATHER.search(part) and not web.ONLINE.search(body.question) and models.only_inside(models.route("restricted"), part):
+                inner.append(part)
+                return []
             own = web.typed_for(part, question, body.question)  # nothing of the other questions in this message goes out
-            out = web.leaving(part, own, sent)
-            if out is None:
+            ours = not web.may_go_out(part)
+            out = own if ours else web.leaving(part, own, sent)
+            if not out:
                 return []
             went = out
-            if out != part and web.POINTS.search(out):  # what "there" stands for may not go out, and guessing it is wrong
+            if not ours and out != part and web.POINTS.search(out):  # what "there" stands for may not go out, and guessing it is wrong
                 better = web.cleared(part, own, sent)
                 if not better:
                     unclear.append(part)
@@ -603,7 +786,12 @@ def run(body: Question, who: Caller, t: Trace, only: frozenset[str] | None = Non
                         return []
                 except models.Unavailable:
                     planned = []
-                queries = web.allowed(planned, own, sent)
+                queries = [web.tidy(q) for q in planned] if ours else web.allowed(planned, own, sent)
+                if ours and (new := [q for q in queries if q not in body.names_ok]):  # sent only if the person has said yes to these very words
+                    held["names"] += new
+                    held["searches"] += new
+                    s["asked_first"] = True
+                    return []
                 if planned and not queries and web.stands_alone(out):  # the typed words may go out even if the planned ones may not
                     queries = [web.tidy(out)]
                 if planned and not queries:  # it only makes sense with words about the company, so the person decides
@@ -616,15 +804,18 @@ def run(body: Question, who: Caller, t: Trace, only: frozenset[str] | None = Non
                     s["asked_first"] = True
                     return []
             with t.step("web") as s:
-                if not found:
-                    store.record(request_id, who.person, who.agent, [], "web-search")  # no record, nothing goes out
+                # the very words, so that it can be shown later what left the company. No record, nothing goes out
+                store.record(request_id, who.person, who.agent, [], "web-search", action=f"web:{' | '.join(queries)}"[:400])
                 pages = web.weather(out)
                 if pages:
                     queries = [pages[0]["title"]]  # what went out: the place, not the question
                 elif forecast and asks_first(queries):  # no forecast, so the whole question would go out
                     return []
                 else:
-                    pages = web.search_all(queries)
+                    try:
+                        pages = web.search_all(queries)
+                    except models.Unavailable:  # what the documents answered is still worth having
+                        s["failed"] = True
                 s["query"], s["pages"] = " | ".join(queries), [w["url"] for w in pages]
             looked.extend(queries)
             found.update({w["url"]: w for w in pages})
@@ -638,45 +829,63 @@ def run(body: Question, who: Caller, t: Trace, only: frozenset[str] | None = Non
         def ask_public(part: str, pages: list[str]) -> str:
             """Only the typed words and public pages, both already outside, so this is routed as public."""
             if said := web.forecast_for(part, pages):
-                return said
+                return models.Found(said)
             try:
                 with t.step("public") as s:
                     outside = models.route("public")
+                    # a name nobody agreed to send is left out for the external model as well
+                    put = " / ".join(looked) if models.where(outside) == "external" and web.names([went], body.question, body.names_ok) else went
+                    try:
+                        out = models.ask(outside, put, pages)
+                    except models.Unavailable:
+                        if models.where(outside) == "local":
+                            raise
+                        outside = models.route("restricted")
+                        out = models.ask(outside, went, pages)
                     s.update(label="public", model=outside.name, where=models.where(outside))
                     web_models.add(outside.name)
-                    return models.ask(outside, went, pages)
+                # the local model checks it against the clearer wording, which may hold words that do not leave
+                return models.judged(models.route("restricted"), part, out, pages)
             except models.Unavailable:
-                return ask_docs(part, pages)
+                return models.Found()
 
-        read_docs = False
+        read_docs = any(mine.values())
 
-        def ask_docs(part: str, sources: list[str]) -> str:
+        def ask_docs(part: str, sources: list[str]) -> models.Found:
+            """What the documents said. With web pages among the sources both are compared, which takes another call."""
             nonlocal read_docs
+            if sources == texts:
+                return mine.get(part, models.Found())
             read_docs = True
+            with t.step("route") as s:
+                model = models.route(models.strictest([label, *(before or []), *(["restricted"] if from_answers or inside != question else [])]))
+                s.update(label=label, model=model.name, where=models.where(model))
             with t.step("model") as s:
                 s.update(model=model.name, where=models.where(model))
-                return models.ask(model, settings.expand(part), sources)
+                used_models.add(model.name)
+                return models.judged(model, settings.expand(part), models.ask(model, settings.expand(part), sources), sources)
 
         if body.web and body.history and web.only_points(body.question):
             # it points to an earlier question, which may be confidential: the person decides which words are sent
             unclear.append(body.question)
             name, text, chunks = "none", ASK_BACK, []
-        elif chunks or body.web:  # the label is only known now, so the model is chosen now
-            with t.step("route") as s:
-                model = models.route(models.strictest([label, *(before or []), *(["restricted"] if from_answers or inside != question else [])]))
-                s.update(label=label, model=model.name, where=models.where(model))
-            name = model.name
-            text = reply(model, question, [titled(c) for c in chunks], nothing, lookup if body.web else None,
-                         ask_public, ask_docs)
+        elif not body.web:
+            name, read_docs = " + ".join(sorted(used_models)) or "none", text != nothing
+            t.data["docs"] = docs
+            t.data["open"] = re.findall(rf"^\d+\. (.+)\n(?:{re.escape(NOT_COVERED)}|{re.escape(NO_PART)})", text, re.MULTILINE)
+        else:
+            texts = [librarian.titled(c) for c in chunks]
+            text = reply(models.Model("", ""), question, texts, nothing, lookup, ask_public, ask_docs, asked=list(mine) or [n.ask for n in needs], may=own_words_ok)
+            name = " + ".join(sorted(used_models)) or models.route(label).name  # web text never loosens the label
+            t.data["docs"] = docs
             t.data["open"] = re.findall(rf"^\d+\. (.+)\n(?:{re.escape(NOT_COVERED)}|{re.escape(NO_PART)})", text, re.MULTILINE)
             if held["names"]:
-                text = ASK_NAME if text == nothing else f"{text}\n\n{ASK_NAME}"
+                first = ASK_WORDS if held["names"] == held["searches"] else ASK_NAME
+                text = first if text == nothing else f"{text}\n\n{first}"
             elif text == nothing and not found:
-                text = (KEPT_IN if from_answers or chunks else ASK_BACK) if unclear else WEB_EMPTY if looked else (NOT_SENT if full_access else NO_ACCESS) if body.web else text
+                text = ONLY_US if inner and not unclear else (KEPT_IN if from_answers or chunks else ASK_BACK) if unclear else WEB_EMPTY if looked else (NOT_SENT if full_access else NO_ACCESS) if body.web else text
             elif unclear and chunks:
                 text += f"\n\n{KEPT_IN}"
-        else:  # nothing they may read fits: no model call, and no hint that anything else exists
-            name, text = "none", nothing
         if found_chunks and not {c["container_id"] for c in found_chunks} <= set(permissions.containers(who.person)):
             # a right ended while the model was writing
             text, label, chunks, found_chunks, unclear, read_docs = NO_ACCESS, "public", [], [], [], False
@@ -684,7 +893,7 @@ def run(body: Question, who: Caller, t: Trace, only: frozenset[str] | None = Non
         t.data["kept"] = unclear
         refused = text == NO_ACCESS
         t.data["outcome"] = "refused" if refused else "asked back, because the search needed words that may be confidential" if text in (ASK_BACK, KEPT_IN) else "asked before sending a name" if held["names"] else "not found" if text in EMPTY else "answered"
-        if refused and sum(x.get("outcome") == "refused" for x in recent(t)) >= 2:
+        if refused and not who.person.startswith("demo-") and sum(x.get("outcome") == "refused" for x in recent(t)) >= 2:
             text = REPEATED  # counts refusals of any kind, so it says nothing about what exists
         if sums:
             text = f"{sums['answer']}\n\n{text}"
@@ -694,21 +903,21 @@ def run(body: Question, who: Caller, t: Trace, only: frozenset[str] | None = Non
         hinted = found_chunks if text in EMPTY and text != NO_ACCESS else []
         store.note_reads(who.person, who.agent, hinted)
         with t.step("audit"):
-            used = chunks + [c for c in hinted if c not in chunks] + [{"chunk_id": f"web:{url}", "label": "public"} for url in found]
+            used = [*(read | {c["chunk_id"]: c for c in hinted}).values()] + [{"chunk_id": f"web:{url}", "label": "public"} for url in found]
             store.record(request_id, who.person, who.agent, used, " + ".join([name, *sorted(web_models - {name})]),
                          action=f"answer:{hashlib.sha256(json.dumps([typed, text]).encode()).hexdigest()}")  # proves later what was asked and said
         t.data.update(request_id=request_id, label=label, model=name)
         sources = [{"chunk_id": c["chunk_id"], "doc_id": c["doc_id"], "name": redwood.name_of(c["doc_id"], c.get("container_id", ""), c.get("title") or c["text"])}
-                   for c in chunks if read_docs]
+                   for c in chunks if read_docs and (not docs or c["doc_id"] in docs)]
         out: dict = {"request_id": request_id, "answer": text, "label": label, "model": name, "sources": sources,
                "understood": question, "ai_generated": bool(read_docs or web_models)}
         if text in EMPTY and text != NO_ACCESS:
-            out["suggestions"] = suggestions(body, list(dict.fromkeys(" ".join(titled(c).split())[:80] for c in found_chunks))[:8])
+            out["suggestions"] = suggestions(body, list(dict.fromkeys(" ".join(librarian.titled(c).split())[:80] for c in found_chunks))[:8])
         if held["names"]:
             out["confirm"] = held
         if not full_access:
             # after the answer is made, and never part of it
-            fetch.pool.submit(note_attempt, inside, allowed, only, t)
+            fetch.afterwards.submit(note_attempt, inside, allowed, only, t)
         if body.web:
             out["web_sources"] = sums.get("web_sources", []) + [{"url": w["url"], "title": w["title"]} for w in found.values()]
             out["web_models"] = sorted(web_models)
@@ -718,8 +927,12 @@ def run(body: Question, who: Caller, t: Trace, only: frozenset[str] | None = Non
         return out
     except Stopped:
         t.data["outcome"] = "stopped"
-        t.data["request_id"] = refuse("stopped", who.person, who.agent)
+        t.data["request_id"] = refuse("stopped", who.person, who.agent, read=list(read.values()))
         raise HTTPException(409, "stopped", {"request-id": t.data["request_id"]}) from None
+    except Exception:
+        if read:  # a model had these before it failed
+            refuse("failed", who.person, who.agent, read=list(read.values()))
+        raise
     finally:
         t.finish(store.save_trace)
 

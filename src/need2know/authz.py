@@ -1,6 +1,7 @@
 """Who may see what. OpenFGA decides; any failure to ask it raises Unavailable."""
 import base64
 import json
+import os
 import threading
 from contextlib import nullcontext
 from datetime import UTC, datetime
@@ -39,7 +40,8 @@ def decode(obj: str) -> str:
 class Permissions:
     def __init__(self, url: str, alone=nullcontext):
         self.alone = alone  # held while the store is looked for or made, against a second gateway doing the same
-        self.http = httpx.Client(base_url=url, timeout=5)
+        key = os.environ.get("OPENFGA_KEY")
+        self.http = httpx.Client(base_url=url, timeout=5, trust_env=False, headers={"Authorization": f"Bearer {key}"} if key else {})
         self.ids: tuple[str, str] | None = None  # (store, model), found on first use
         self.lock = threading.Lock()  # two requests must not each create a store
 

@@ -4,9 +4,15 @@ from datetime import date
 
 import pytest
 
-from need2know import app, fetch, money, settings, web
+from need2know import app, fetch, models, money, settings, web
 from need2know.auth import Caller
 from need2know.models import Unavailable
+
+
+@pytest.fixture(autouse=True)
+def anybody_could_look_it_up(monkeypatch):
+    """The model call that decides this has its own tests in test_one_path.py. Here it says yes, so that the rules in code are what is tested."""
+    monkeypatch.setattr(models, "only_inside", lambda m, q: False)
 
 
 def test_no_searxng_means_no_search():
@@ -25,6 +31,7 @@ def test_only_the_question_goes_out(monkeypatch, on):
     monkeypatch.setattr(app.embed, "scores", lambda q, texts: [1.0] * len(texts))
     monkeypatch.setattr(app.web.fetch, "read_all", lambda urls: {})
     monkeypatch.setattr(app.store, "search", lambda *a: [chunk])
+    monkeypatch.setattr(app.store, "pieces", lambda *a: [chunk])
     monkeypatch.setattr(app.store, "record", lambda *a, **k: rows.append(a))
     monkeypatch.setattr(app.web, "search", lambda q: sent.append(q) or [page])
     monkeypatch.setattr(app.models, "route", lambda label: app.models.Model("u", f"model-for-{label}"))
@@ -284,6 +291,7 @@ def test_a_refusal_is_the_same_whether_or_not_the_document_exists(monkeypatch, e
     assert out["answer"] == app.NO_ACCESS and "blocked" not in out and "suggestions" not in out
     monkeypatch.setattr(app.store, "recent", lambda *a: [{"outcome": "refused"}] * 2)
     assert app.answer(app.Question(question="what is the plan"), Caller("anna", "agent"))["answer"] == app.REPEATED
+    assert app.answer(app.Question(question="what is the plan"), Caller("demo-staff", "agent"))["answer"] == app.NO_ACCESS  # a rehearsed demo
 
 
 def test_why_is_answered_from_the_record(monkeypatch):
@@ -504,7 +512,7 @@ def test_a_clear_question_still_needs_the_one_before(monkeypatch):
     monkeypatch.setattr(app.models, "route", lambda label: app.models.Model("u", "m"))
     monkeypatch.setattr(app.models, "understand", lambda m, q, earlier: asked.append(q) or q)
     question = "When does the contract end?"
-    assert app.understand(app.Question(question=question)) == question and asked == []
+    assert app.understand(app.Question(question=question))[0] == question and asked == []
     app.understand(app.Question(question=question, history=[{"question": "who cleans the office"}]))
     assert asked == [question]
 
@@ -520,6 +528,7 @@ def gateway(monkeypatch):
     monkeypatch.setattr(app.store, "rows", lambda *a: [])
     monkeypatch.setattr(app.store, "recent", lambda *a: [])
     monkeypatch.setattr(app.store, "search", lambda *a: [chunk])
+    monkeypatch.setattr(app.store, "pieces", lambda *a: [chunk])
     monkeypatch.setattr(app.permissions, "containers", lambda person: ["x"])
     monkeypatch.setattr(app.embed, "query", lambda text: "[0]")
     monkeypatch.setattr(app.embed, "scores", lambda q, texts: [1.0] * len(texts))

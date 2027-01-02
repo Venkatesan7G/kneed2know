@@ -70,11 +70,32 @@ def before(asked: list[str], i: int) -> str:
     return next((p for p in reversed(asked[:i]) if len(p.split()) >= 3), asked[i - 1])
 
 
+def unheard(question: str, texts: list[str]) -> list[str]:
+    """Names in the question that none of the texts has, also not spelled a little differently. A small model answers such a
+    question from a text about somebody else. Ordinary words do not count, nor do abbreviations: documents may write them out.
+    Only for an English question: in German every noun has a capital."""
+    spoken = re.findall(r"[^\W\d_]{2,}", question.lower())
+    if sum(w in embed.common_words() for w in spoken) * 2 < len(spoken):
+        return []
+    given = set(re.findall(r"[^\W_]+", f"{' '.join(texts)} {settings.background()}".lower()))
+
+    def strange(word: str) -> bool:
+        low = word.lower()
+        return len(low) > 3 and not word.isupper() and not any(low.removesuffix(end) in embed.common_words() for end in ("", "s", "ing", "ed", "er"))
+
+    def there(low: str) -> bool:
+        return low in given or low.removesuffix("s") in given or any(g.startswith(low) for g in given) or bool(difflib.get_close_matches(low, given, 1, 0.8))
+    named = re.findall(r"\b[A-Z][\w-]*(?: [A-Z][\w-]*)*", question)
+    runs = [[w for w in re.findall(r"[^\W\d_]+", run) if strange(w)] for run in named]
+    return [" ".join(run) for run in runs if run and not any(there(w.lower()) for w in run)]
+
+
 # words that ask about the world outside the company, where its own documents are not enough
-OUTSIDE = re.compile(r"\b(industry|market|competitors?|typical\w*|compar\w*|trends?|latest|public|stock|news)\b",
+OUTSIDE = re.compile(r"\b(industry|market|competitors?|typical\w*|compar\w*|by law|statutory|legal minimum|trends?|latest|public|stock|news)\b",
                      re.IGNORECASE)
 
 
+LAW = re.compile(r"\b(?:by law|statutory|legal minimum)\b", re.IGNORECASE)
 COMPANY = re.compile(r"\b(we|us|our|ours|my|(?:this|the) (?:org|organi[sz]ation(?:al)?|company|firm|team|office))\b", re.IGNORECASE)
 
 
@@ -100,8 +121,9 @@ def not_in_documents(part: str, texts: list[str]) -> bool:
 
 
 def may_go_out(part: str) -> bool:
-    """A question about the company itself is not for a public search engine, unless it also asks about outside."""
-    return wants_outside(part) or not COMPANY.search(part)
+    """A question about the company itself is not for a public search engine, unless it also asks about outside. Nor is what
+    somebody repeats from an earlier answer ("you said 4.2 million"): that may come from a document."""
+    return not DOUBTS.search(part) and (wants_outside(part) or not COMPANY.search(part))
 
 
 def query_for(asked: list[str], i: int) -> str:
@@ -286,6 +308,8 @@ def at_home(query: str, typed: str, earlier: str = "") -> str:
 NO_NAME = SMALL | set(re.findall(r"\w+", (
     "january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday "
     "sunday christmas easter eur usd gbp chf jpy pln sek nok dkk czk aud cad inr sgd aed brl eu un vat gdpr hr it pdf iso ok pc tv ceo cto cfo "
+    "ai api app apps usb wifi wlan vpn seo crm erp faq diy bmi url sms gps led cpu gpu ram ssd nfl nba fifa uefa nato who bip pmi dax nasdaq etf ipo kpi roi b2b saas "
+    "bitcoin webinar webinars podcast smartphone laptop online offline website websites email emails startup startups influencer chatbot chatbots "
     "invoice invoices payroll severance reimbursement onboarding parental entitlement internet "
     + " ".join([*settings.COUNTRIES.values(), *settings.LANGUAGES.values()])).lower())) | {
     w for words in COUNTRY.values() for w in re.findall(r"[a-z]{2,}", words.lower())}
@@ -323,10 +347,14 @@ COMPARE = re.compile(r"\b(?:compar\w*|against|versus|vs|than|(?:too )?(?:low|hig
 
 # "why did you not answer that", "i asked 3 questions": about this chat, not about a document or the world
 # "when we asked for a better price" and "the last question in the survey" are about work
-CHAT = re.compile(r"\b(?:i|we) (?:already |just )?asked (?:you\b|(?:\w+ ){0,3}questions?\b)|\bi (?:already |just )?asked(?: (?:it|this|that|before|earlier|twice|again|already)\b|\W*$)|\b(?:did|didn'?t|have|were) (?:you|u)\b.*\b(?:answer\w*|g[ai]?ve?|sa(?:y|id)|ignor\w+|miss\w*|"
+CHAT = re.compile(r"\b(?:i|we) (?:already |just )?asked (?:you\b|(?:\w+ ){0,3}questions?\b)|\bi (?:already |just )?asked(?: (?:it|this|that|before|earlier|twice|again|already)\b|\W*$)|\bhave (?:you|u)\b.*\b(?:answer\w*|sa(?:y|id)|ignor\w+|skip\w*|told)\b|\b(?:did|didn'?t|were) (?:you|u)\b.*\b(?:answer\w*|g[ai]?ve?|sa(?:y|id)|ignor\w+|miss\w*|"
                   r"skip\w*|find|found|tell|told)\b|\b(?:you|u) (?:said|gave|ignored|missed|skipped|answered|did ?n'?t)\b"
-                  r"|\bwhy (?:can|could|did|do|have|are|were)(?: not|n?'?t)? (?:you|u)\b"
+                  r"|\bwhy (?:can|could|did|do|have|are|were)(?: not|n?'?t)? (?:you|u) (?:\w+ )?(?:answer\w*|say|tell\w*|find|check|search\w*|look|show|give|know|ask\w*|help|think|use|read|see|understand|ignor\w+|skip\w*|miss\w*|keep|repeat|do)\b"
                   r"|\b(?:my|the|your) (?:previous|earlier|last|first) (?:question|answer)s?\b(?! (?:in|of|on|from|for|at|by|the|we|they|our)\b)", re.IGNORECASE)
+
+
+DOUBTS = re.compile(r"\b(?:you|u)(?:'ve|ve| have| had)? (?:just |already |also |earlier |first )?(?:said|told|gave|given|wrote|written|listed|mentioned|claimed|answered)\b(?! no\b)"
+                    r"|\byour (?:\w+ )?(?:answer|list|number|reply)\b", re.IGNORECASE)
 
 
 def about_chat(typed: str) -> tuple[str, str]:
@@ -351,8 +379,9 @@ def only_points(typed: str) -> bool:
     return bool(ONLINE.search(typed)) and not set(re.findall(r"\w+", typed.lower())) - POINTING
 
 
-# a "forecast" alone is one of the weather, a forecast of sales is not
-WEATHER = re.compile(r"\b(?:weather|temperature|rain\w*|snow\w*|umbrella|wetter|regen\w*)\b|^(?!.*\b(?:markets?|sales|revenues?|budget\w*|growth|demand|"
+# a "forecast" alone is one of the weather, a forecast of sales is not; nor is the temperature of a server room
+WEATHER = re.compile(r"\b(?:weather|rain(?:s|ing|y|fall|coat)?|snow(?:s|ing|y|fall)?|umbrella|wetter|regen(?:schirm|wetter)?)\b|"
+                     r"^(?!.*\b(?:right|ideal|best|max\w*|min\w*|allowed|safe|rooms?|servers?|stor(?:e|ed|age)|fridges?|freezers?|ovens?|machines?|body|process|operating)\b).*\btemperatures?\b|^(?!.*\b(?:markets?|sales|revenues?|budget\w*|growth|demand|"
                      r"econom\w*|financ\w*|cash ?flow|prices?|costs?|profits?|earnings|gdp|inflation|stocks?|industry|business|currency|exchange|hiring|headcount|"
                      r"years?|quarter|q[1-4])\b).*\bforecast\b", re.IGNORECASE | re.DOTALL)
 DAY = (r"now|today|tonight|tomorrow|this|next|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|january|february|march|april|may|june|july|august|"
@@ -432,9 +461,9 @@ def search_all(queries: list[str], env=os.environ) -> list[dict]:
     lists, problem = [], None
     for q, job in zip(queries, jobs):
         try:
-            lists.append([{**p, "for": q} for p in job.result()])
-        except Unavailable as exc:
-            problem = exc
+            lists.append([{**p, "for": q} for p in job.result(timeout=15)])
+        except (Unavailable, TimeoutError) as exc:
+            problem = Unavailable(str(exc))
     if not lists and problem:
         raise problem
     mixed = [p for row in itertools.zip_longest(*lists) for p in row if p]

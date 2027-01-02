@@ -1,0 +1,315 @@
+[
+ {
+  "audience": "everyone",
+  "question": "What time was the fantasy football mock draft scheduled for, and which time zone was it in?",
+  "doc_id": "dsid_2d829921c58b4e3db4be1d60fc0ceb3a",
+  "name": "#sports: Aisha Khan: Anyone doing fantasy draft prep tonight? I'm picking 3rd overall and torn betwe"
+ },
+ {
+  "audience": "everyone",
+  "question": "Who volunteered to be the captain for the office summer softball team and help organize practices?",
+  "doc_id": "dsid_70fffe7de6d545bcbbc47b448b17164d",
+  "name": "#sports: Samir Rao: Hey folks — thinking of putting together an office softball team for the summer "
+ },
+ {
+  "audience": "privileged",
+  "question": "What remediation timeline by severity did the security team propose for the upcoming external penetration test findings?",
+  "doc_id": "dsid_d555b86d66ab43a48018e16e0ec90eb0",
+  "name": "#eng-security: anya: FYI — external pen test scheduled by RedTeamCo on 2024-04-10. Need to finalize "
+ },
+ {
+  "audience": "everyone",
+  "question": "What are the three default preset options in the autoscaling policy builder for the dedicated capacity trial onboarding flow?",
+  "doc_id": "dsid_ef18282e01d7410a8dc142d4ad0b7bd2",
+  "name": "Welcome carousel + progressive disclosure for Dedicated capacity setup"
+ },
+ {
+  "audience": "everyone",
+  "question": "What performance goal was set for reducing GPU out of memory incidents in the stress tests for the windowed KV cache proposal?",
+  "doc_id": "dsid_39e191ec758c41a8adecd223951b8b93",
+  "name": "Bounded-window KV cache with adaptive backpressure and graceful GPU-OOM fallback"
+ },
+ {
+  "audience": "everyone",
+  "question": "When do reservations open for the new dedicated GPU option that is rolling out first in the EU Central and India South regions?",
+  "doc_id": "dsid_42c3e2d70229415d82cac2f9b795bf1d",
+  "name": "#announcements: jess (platform): Quick announcement: Dedicated now supports a new GPU SKU: NVIDIA H2"
+ },
+ {
+  "audience": "everyone",
+  "question": "Who is responsible for the stock canyon hero placeholder image that is suggested for demo slides, and what is its current status?",
+  "doc_id": "dsid_a8a5eac6e7a243319426769963506277",
+  "name": "Brand Meme & Misc Asset Inventory"
+ },
+ {
+  "audience": "everyone",
+  "question": "What are the three request quality and cost tiers proposed in the lightweight interaction tiering model for user facing features?",
+  "doc_id": "dsid_2271ae6c393d409093b11b5a6d5b96ed",
+  "name": "Interaction tiering: personal idea scrapbook"
+ },
+ {
+  "audience": "everyone",
+  "question": "What is the estimated compressed size for the customers requested 12 month structured audit log export for their SIEM privacy scan?",
+  "doc_id": "dsid_a673ed031ece43c5bc4a0d27a284c8dc",
+  "name": "Structured audit export, PII redaction evidence, and intake for privacy-scan SIEM ingest"
+ },
+ {
+  "audience": "privileged",
+  "question": "What procurement target date did ClearPath Health give for signing an agreement after the streaming model benchmark and security review?",
+  "doc_id": "dsid_10d018b9cd334ababafa960517492a77",
+  "name": "Post-call: model fit roadmap + streaming coherence follow-ups",
+  "secret": true
+ },
+ {
+  "audience": "everyone",
+  "question": "What is the operator procedure to put a private deployment tenant into local-only telemetry mode and how can you verify the mode afterward?",
+  "doc_id": "dsid_c198dbbcf28a4c73ad1d705809634176",
+  "name": "Tenant Telemetry Consent and Redaction Playbook for Private Deploys"
+ },
+ {
+  "audience": "everyone",
+  "question": "In our design system buttons, what approach was chosen to show a loading spinner without the button shifting size when the text length changes?",
+  "doc_id": "dsid_2e5aaaa6db404ec19cb15a6f92be66a3",
+  "name": "Consistent spinner overlay and label behavior for button loading/disabled states"
+ },
+ {
+  "audience": "everyone",
+  "question": "How does the new v1 chat compatibility layer handle invalid tool or function schemas, and what HTTP status does it return when validation fails?",
+  "doc_id": "dsid_8779ac72d6504759b701178632772f6c",
+  "name": "v1 OpenAI chat: response sculpting, stop coalescing, and streaming logprob envelope"
+ },
+ {
+  "audience": "everyone",
+  "question": "What is the expected turnaround time for security to approve access to a high risk internal tool role in Redwood's tool access governance process?",
+  "doc_id": "dsid_d7f0edbaa28147da807b5b85ea495bd1",
+  "name": "Cross-role Tool Access Governance and Self-Service Handbook"
+ },
+ {
+  "audience": "sales",
+  "question": "What was the founders statement about keeping sensitive health and personal data within US borders and needing audit logging for the hosted API trial?",
+  "doc_id": "dsid_3bc3170ead63470eaef9a53ca835cec0",
+  "name": "Trialbridge Legal Solutions"
+ },
+ {
+  "audience": "everyone",
+  "question": "What baseline metrics are listed for the Console activation health panel in the quarterly activation plan for customer-hosted Private VPC deployments?",
+  "doc_id": "dsid_6f69a170c5ab486588cf0bd92e0d53db",
+  "name": "Activation safeguards and initiative tide for Private VPC waves"
+ },
+ {
+  "audience": "sales",
+  "question": "What percent reduction in monthly model or token spend was the founder of a small developer tools micro-SaaS aiming for while keeping acceptable latency?",
+  "doc_id": "dsid_30a16502953a4088b59266c8990d52d6",
+  "name": "PicoPrompt Labs"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the OpenAI compatibility adapter update for Redwood deployments, what priority order does the normalizer use to resolve conflicting tool selection hints?",
+  "doc_id": "dsid_2fb08b7571444bdf894607549642498f",
+  "name": "Normalize OpenAI invocation envelope, clarify tool-selection signals, and add stream-resilient frami"
+ },
+ {
+  "audience": "everyone",
+  "question": "What is the proposed HTTP header scheme for attributing API traffic to quickstart templates, including how the header value is formatted and the opt-in header?",
+  "doc_id": "dsid_089917448e654911bd186650ed12feb9",
+  "name": "Quickstarts Adoption KPIs (Hosted API) — draft sheet"
+ },
+ {
+  "audience": "everyone",
+  "question": "Who owns the messy go-to-market misc assets dump with placeholder marketing files and micro-copy ideas created during a last-minute scramble before a partner call?",
+  "doc_id": "dsid_6279854275e44cce9115af8286fdf38b",
+  "name": "gtm-misc-assets-batch-2026"
+ },
+ {
+  "audience": "everyone",
+  "question": "What telemetry events and alert threshold are required to monitor streaming responses when a downstream tool call fails but the system continues with degraded output?",
+  "doc_id": "dsid_f94b93a4bc7948ddab45c371187dc6c6",
+  "name": "Emission Stability and Tool-Orchestration: Soft-Fail & Streaming Acceptance"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the Adaptive Log Zipper rollout plan, what dependency blocks per-tenant admission signaling in the edge gateway and what fallback mode is planned until it is added?",
+  "doc_id": "dsid_410b731e6ab84ea2b1e17ece1db407bf",
+  "name": "Adaptive Log Zipper: tenant-aware compacting and deterministic ordering for high-throughput Loki/ELK"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the OpenAI Responses v3 compatibility work, how are overly large user-provided seeds handled to keep determinism, and where is the original seed stored for auditing?",
+  "doc_id": "dsid_6c58ddb8ecf543d89fca8352351dea29",
+  "name": "openai-compat: responses-v3 deterministic-seed routing + metadata passthrough and streaming reassemb"
+ },
+ {
+  "audience": "everyone",
+  "question": "What are the retention time windows for these lightweight kernel state snapshots (in-memory cache, indexed store, and any cold archive) used for post-incident diagnostics?",
+  "doc_id": "dsid_43ecb807903f46848e8d099b6c8beb04",
+  "name": "Kernel Snapshot Observability Contract and Diagnostic Playbook"
+ },
+ {
+  "audience": "everyone",
+  "question": "What keyboard-only interaction model is required for the compact dashboard widgets, including how focus enters the card and how users move and activate controls inside it?",
+  "doc_id": "dsid_f02a338c2dd546b3b025b5d5d429ad4e",
+  "name": "Mini-dashboard widgets: keyboard-first flow, RTL mirroring, and adaptive contrast audit"
+ },
+ {
+  "audience": "everyone",
+  "question": "In an ops day log about GPU rebalancing and brief west region network instability, what was the target slot capacity for the small hosted pool in the slot metrics dashboard?",
+  "doc_id": "dsid_6d38a7bff5c84270adff95742a3eebce",
+  "name": "Ops daybook: GPU rebalance + network flaps"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the proposal for an anchor-based trace drilldown panel that pins a span or request correlation, what is the MVP limitation on how many anchors can be pinned in a workspace?",
+  "doc_id": "dsid_1a40ab782f8b4d80929a9668462912e2",
+  "name": "Span Beacon — Anchored Thread Navigator & Correlation Lens"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the Console feature that compares canary or A-B cohorts and links metric anomalies to request traces, what customer tiers are allowed into the beta via a feature flag gate?",
+  "doc_id": "dsid_54525a33e2d44d4a9b665feaf8fab624",
+  "name": "Cohort Comparator & Trace Linker for Deployment Health"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the recent SDK update that added typed streaming errors and a reconnecting iterator API across Python, TypeScript, and Go, what package versions were released for each SDK?",
+  "doc_id": "dsid_707ad933d7fd447197439ed606abfb26",
+  "name": "typed errors + ergonomic iterable reconnect API across SDKs"
+ },
+ {
+  "audience": "sales",
+  "question": "For a small mobile game studio adding realtime global chat and match lobby messaging, what latency goal did they set for typical short messages so players dont notice added delay?",
+  "doc_id": "dsid_7711da5856a8485e80e0085ebd193690",
+  "name": "Stellar Sparrow Games"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the enterprise tenant cutover go-live runbook, what latency threshold triggers escalation based on the 95th percentile being too high, and how long does it need to be sustained?",
+  "doc_id": "dsid_9c8cb10d65324c03a8ededbd98c1b058",
+  "name": "Go-Live Protocols: Cross-Org Communications & Escalation"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the recent update to the chat completions compatibility adapter, how does the parameter normalizer handle a client sending max_tokens as null compared to leaving it out entirely?",
+  "doc_id": "dsid_1c53affffb4f477ca476bec3138b60eb",
+  "name": "chat v1: parameter normalizer, role aliasing, stop dedupe and streaming backpressure improvements fo"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the late March 2026 payments rollout, what was the prior deployment version the team reverted to after the early Europe canary started restart looping due to a shutdown hook issue?",
+  "doc_id": "dsid_4b6a0f839f514ca794314398409fc883",
+  "name": "#eng-releases: marcus: deploy-bot flagged the payments-hotpatch canary in eu-west1 — lots of pod res"
+ },
+ {
+  "audience": "sales",
+  "question": "From a late July 2025 call with a vendor, what was the specific console tuning recommendation for the search route that included both a suggested batch size and a quantization setting?",
+  "doc_id": "dsid_9bf09a549d22494c9672ecdd79896878",
+  "name": "Sandstone Corp — Search prototype: embeddings + rerank walkthrough"
+ },
+ {
+  "audience": "everyone",
+  "question": "What is the formula used by the new autoscaling approach that combines a high-percentile request rate with request variability to compute effective demand, including the default weights?",
+  "doc_id": "dsid_302783937bc849ecb7ef7323233d1efe",
+  "name": "variance-aware-autoscaler-and-intermittent-surge-fairness"
+ },
+ {
+  "audience": "everyone",
+  "question": "What is the default time limit for automatically expiring guest or contractor accounts in the plan to set up a temporary contractor seat pool for DossierHQ with Okta provisioning and SSO?",
+  "doc_id": "dsid_1d5a3cde61104276b218c05dc101a546",
+  "name": "DossierHQ: procure ephemeral collaborator pool (120 seats) + SCIM/SSO mapping and billing tags"
+ },
+ {
+  "audience": "privileged",
+  "question": "In the recent Performance Management and PIP handbook overhaul, what passing score do managers need on the quiz and what is the due date for completing the required microlearning assignment?",
+  "doc_id": "dsid_bdf2a80ff4b94ad89ce86f7930b11be6",
+  "name": "#people-ops: emily-people-ops: Quick update  we've published an overhaul of the Performance Manageme"
+ },
+ {
+  "audience": "everyone",
+  "question": "In our rollout system, what is the name of the new mechanism that prevents a candidate release from getting full user traffic until a dry run with replayed requests and smoke checks has passed?",
+  "doc_id": "dsid_730ed8ee5fc84e0b9be761003b9a60d3",
+  "name": "Traffic escrow and rehearse proxy for staged promotes"
+ },
+ {
+  "audience": "privileged",
+  "question": "In the email thread about BrightPath considering a marketplace pilot versus a direct contract for an AI inference vendor, what lead time was given for getting marketplace entitlement after onboarding?",
+  "doc_id": "dsid_e04776cee2964731b96192cae88e9e6b",
+  "name": "Stakeholder sync: procurement route decision and SOC 2 gating"
+ },
+ {
+  "audience": "privileged",
+  "question": "For a customer upgrading a private deployment in their own cloud environment, what restore time did support say is typical if the upgrade fails and a rollback is needed (assuming snapshots were taken)?",
+  "doc_id": "dsid_c6a6396159964deeb021d646eaaf2b0c",
+  "name": "Escalation: Rollback guarantees + upgrade support coverage for Redwood Private (Cascade Financial Gr"
+ },
+ {
+  "audience": "sales",
+  "question": "For the fintech prospect doing merchant reconciliation and dispute handling, what are the specific compliance items their ops and security teams said must be in place before moving past the pilot phase?",
+  "doc_id": "dsid_ef492479c7dc4a3c9dd55d6771e5df54",
+  "name": "SaltBloom Payments"
+ },
+ {
+  "audience": "everyone",
+  "question": "In our long conversation serving experiments, what mitigation is suggested for the tendency to start making up references right after a retrieval step when older context has been aggressively shrunk to save memory?",
+  "doc_id": "dsid_c9435a0a83724528bfd39f530d0c972a",
+  "name": "Longform reading scrapbook: compression, KV heuristics, and RAG probes"
+ },
+ {
+  "audience": "everyone",
+  "question": "Which issue filed after two customer escalations describes transient admin privileges or permission denied after SSO due to SAML assertion ordering and session stitching, and what environment(s) was it reproduced on?",
+  "doc_id": "dsid_a2c7dc70aacc470894c953b6c7499228",
+  "name": "SAML assertion ordering + session stitching causes transient admin privilege or unexpected permissio"
+ },
+ {
+  "audience": "privileged",
+  "question": "In the negotiation where a healthcare customer pushed for stronger protection against outside patent or copyright lawsuits for an AI hosting service, what dollar limit did the vendor propose per claim as the compromise?",
+  "doc_id": "dsid_b395ebb516614698bcd038cdb7933d4b",
+  "name": "Order Form: Third-party IP indemnity — scope & control"
+ },
+ {
+  "audience": "sales",
+  "question": "What were the target responsiveness and peak simultaneous agent usage thresholds for the short pilot of the customer support assistant that required partial replies to appear immediately while also invoking internal lookups?",
+  "doc_id": "dsid_c264b5d312534f44a97cce8b6eb104b6",
+  "name": "Kestrel Helpdesk Systems"
+ },
+ {
+  "audience": "privileged",
+  "question": "In the recent recruiting email thread about an offer being sent for signature, what were the two proposed onboarding start dates (one earlier limited-access option and one later full start) mentioned due to immigration timing?",
+  "doc_id": "dsid_cf6a4a313c144536a3cfd09f6a9ee12a",
+  "name": "Offer & DocuSign: start-date options + visa/sponsorship question"
+ },
+ {
+  "audience": "everyone",
+  "question": "In the GPU inference runtime that mixes tiny chat requests with very long prompt processing, what is the target reduction for worst case per token latency on the latency sensitive traffic while keeping overall throughput loss under about ten percent?",
+  "doc_id": "dsid_061c09d8eef649eba85cd1421e28a41a",
+  "name": "Graceful batching backpressure and latency isolation for continuous prefill/decode"
+ },
+ {
+  "audience": "sales",
+  "question": "For the mid sized software company building outbound sales chat reps that trigger actions in email, calendar, and a CRM, what latency targets did they set for live token streaming and for the full message to action acknowledgement flow during their planned short evaluation?",
+  "doc_id": "dsid_6df6cca7e7124f20850ebe9077fd5958",
+  "name": "EchoHarbor Sales Automation"
+ },
+ {
+  "audience": "privileged",
+  "question": "For the short evaluation engagement with the retail client where we offered a temporary sandbox to run about a couple thousand acceptance examples and promised a signed deletion attestation afterward, what date did we say we needed to receive their materials in order to hit the staging deadline?",
+  "doc_id": "dsid_243dfdca4bbe4872946fb3a5f686edca",
+  "name": "MAP proposal and controlled testset exchange — RetailX pilot"
+ },
+ {
+  "audience": "everyone",
+  "question": "For a chat style server sent events stream that must survive mobile disconnects without re running tool side effects, what mechanism was introduced to let a client reconnect from a safe checkpoint using a server issued marker plus an explicit receipt from the client, while keeping compatibility with existing OpenAI like streaming clients?",
+  "doc_id": "dsid_7d7a89d91c3d4c1c854cc513e76316aa",
+  "name": "streaming-session-snapshot-client-ack-add-resume-token-openai-compat"
+ },
+ {
+  "audience": "everyone",
+  "question": "In March 2026, what caused duplicate tool/webhook executions during *streaming* chat retries only when the idempotency key contained non-ASCII characters (e.g., emoji/diacritics) and the request went over HTTP/2 through the edge proxy-and what were the recommended workaround and the server-side fix (including what normalization we applied)?",
+  "doc_id": "dsid_f983fca1510e4cf492c0f39a4984d80c",
+  "name": "Unicode normalization mismatch in idempotency keys causing duplicated tool executions across Python/"
+ },
+ {
+  "audience": "everyone",
+  "question": "In a private deployment, we saw a security bug where an RBAC exclusion rule (meant to block admin/superuser access) allowed access to an admin route when a JWT omitted the entitlements claim in mid-March 2026. What was the root cause in the policy evaluator, and what were the immediate workaround and the server-side fix plus rollout timeline?",
+  "doc_id": "dsid_663ae6b555814a779d9abffba8339e84",
+  "name": "rbac policy 'not_in' operator fallthrough grants unexpected access when claim missing in private dep"
+ }
+]

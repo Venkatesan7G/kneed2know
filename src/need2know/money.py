@@ -23,6 +23,8 @@ ASKED = re.compile(r"\bconver\w*|\bhow much\b", re.IGNORECASE)
 NEXT_TO = re.compile(rf"(?:(?:{ANY})|{NUMBER}|\b(?:it|that|this|those|them|these))(?:\s+(?:be|worth|now))?\s+(?:in|to|into|as)\s+(?:the\s+)?(?:{ANY})(?![a-z])",
                      re.IGNORECASE)
 YES_NO = re.compile(r"\W*(?:(?:and|so|but|ok)\s+)?(?:do|does|did|is|are|was|were|has|have|had|must|should|may|will)\b", re.IGNORECASE)
+# "who approves transfers of 5,000 EUR to USD accounts", "can I change 100 USD to EUR at reception": about a rule, not about a rate
+RULE = re.compile(r"\W*(?:(?:and|so|but|ok)\s+)?(?:who|why|where|when|(?:can|may|could|should|must|do|does|did) (?:i|we|they)|am i|are we)\b", re.IGNORECASE)
 MEANT = re.compile(r"\b(?:it|that|this|those|them|these)\b|\bconver\w*\b", re.IGNORECASE)
 
 
@@ -62,7 +64,7 @@ def wanted(typed: str, last_question: str, last_answer: str) -> tuple[list[Amoun
         return set(re.findall(r"[^\W\d]{5,}", text.lower()))
     for clause in web.SPLIT.split(typed):
         targets = [code_of(m[1]) for m in TARGET.finditer(clause)]
-        if not targets or (YES_NO.match(clause) and not ASKED.search(clause)):
+        if not targets or RULE.match(clause) or (YES_NO.match(clause) and not ASKED.search(clause)):
             continue
         found = [a for a in amounts(clause) or amounts(typed) if a.currency != targets[-1]]
         if found and not (ASKED.search(clause) or NEXT_TO.search(clause)):

@@ -2,6 +2,7 @@
 import ipaddress
 import re
 import socket
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from html.parser import HTMLParser
 
@@ -12,6 +13,7 @@ SKIP = {"script", "style", "nav", "footer", "header", "aside", "form", "noscript
         "iframe"}
 BLOCK = {"p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "br", "section", "article", "table", "dt", "dd"}
 pool = ThreadPoolExecutor(8)
+afterwards = ThreadPoolExecutor(1)  # work nobody waits for, so it never stands in front of a search
 
 
 def public_address(host: str) -> str:
@@ -24,6 +26,7 @@ def public_address(host: str) -> str:
 
 def get(url: str, kinds: tuple[str, ...] = ("text/html", "text/plain")) -> str:
     """HTML or text of one page. Each redirect is checked again, and we connect to the address that was checked."""
+    end = time.monotonic() + 5  # for the whole page: the timeout below is only for one piece, and a page that drips never ends
     with httpx.Client(timeout=4, trust_env=False, follow_redirects=False) as http:
         for _ in range(4):
             u = httpx.URL(url)
@@ -41,7 +44,7 @@ def get(url: str, kinds: tuple[str, ...] = ("text/html", "text/plain")) -> str:
                 body = b""
                 for piece in r.iter_bytes():
                     body += piece
-                    if len(body) > MAX_BYTES:
+                    if len(body) > MAX_BYTES or time.monotonic() > end:
                         break
                 return body.decode(r.charset_encoding or "utf-8", "replace")
     raise ValueError("too many redirects")
