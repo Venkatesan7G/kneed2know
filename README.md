@@ -53,7 +53,7 @@ You need Ubuntu 24.04, either on its own or inside Windows with WSL 2. An NVIDIA
 **2. Get the code and install what it needs.** The script installs Docker, the NVIDIA Container Toolkit, `make` and Python's `venv`, and asks for your password.
 
 ```bash
-git clone <address of this repository> need2know
+git clone https://github.com/Venkatesan7G/kneed2know
 cd need2know
 bash deploy/install_ubuntu.sh
 ```
