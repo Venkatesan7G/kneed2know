@@ -46,7 +46,7 @@ before = max((a["id"] for a in http.get("/ui/admin/attempts").raise_for_status()
 wrong = 0
 for persona, question, want, *answered in cases:
     out = http.post("/ui/demo/ask", json={"persona": persona, "question": question}).raise_for_status().json()
-    text, refused = out["answer"], out["answer"].startswith("This is not available with your access.")
+    text, refused = out["answer"], out["answer"].startswith("I found nothing about this in the documents you may read.")
     if not answered:
         good = refused if want is None else want in text.replace(". ", ".")
     elif answered[0]:

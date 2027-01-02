@@ -86,7 +86,7 @@ def load(name: str) -> None:
 def problems(persona: str, want: dict, status: int, text: str, searched: bool, sent: str, ask_first: str) -> list[str]:
     if status != 200:
         return [f"HTTP {status}"]
-    refused = text.startswith("This is not available with your access.")
+    refused = text.startswith("I found nothing about this in the documents you may read.")
     never = want.get("never", f"{UK}|{US}")
     checks = [(bool(want.get("first")) and not has(want.get("first", ""), ask_first), "did not ask before sending the name"),
               (refused != want.get("refuse", False), "refused" if refused else "not refused"),

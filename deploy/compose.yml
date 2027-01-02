@@ -3,7 +3,7 @@ name: n2k-eval
 services:
   db:
     image: pgvector/pgvector:pg17
-    environment: { POSTGRES_PASSWORD: eval, POSTGRES_DB: need2know }
+    environment: { POSTGRES_PASSWORD: "${DB_PASSWORD:-eval}", POSTGRES_DB: need2know }  # start.sh makes a random one for a new installation
     volumes: ["db:/var/lib/postgresql/data"]
     healthcheck: { test: ["CMD", "pg_isready", "-h", "localhost", "-U", "postgres"], interval: 2s, retries: 30 }
     mem_limit: 1g
@@ -12,13 +12,15 @@ services:
     command: migrate
     environment: &fga-db
       OPENFGA_DATASTORE_ENGINE: postgres
-      OPENFGA_DATASTORE_URI: postgres://postgres:eval@db:5432/need2know?sslmode=disable
+      OPENFGA_DATASTORE_URI: postgres://postgres:${DB_PASSWORD:-eval}@db:5432/need2know?sslmode=disable
     depends_on: { db: { condition: service_healthy } }
   openfga:
     image: openfga/openfga:latest
     command: run
     environment:
       <<: *fga-db
+      OPENFGA_AUTHN_METHOD: preshared
+      OPENFGA_AUTHN_PRESHARED_KEYS: ${OPENFGA_KEY:?}
       OPENFGA_LIST_OBJECTS_DEADLINE: 4s  # under the gateway's 5s timeout
     depends_on: { openfga-migrate: { condition: service_completed_successfully } }
     healthcheck: { test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=localhost:8081"], interval: 2s, retries: 30 }
@@ -26,8 +28,9 @@ services:
   app:
     build: ..
     environment:
-      DATABASE_URL: postgresql://postgres:eval@db:5432/need2know
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-eval}@db:5432/need2know
       OPENFGA_URL: http://openfga:8080
+      OPENFGA_KEY: ${OPENFGA_KEY:?}
       TOKEN_SECRET: ${TOKEN_SECRET:?}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?}
       LOCAL_MODEL_URL: http://ollama:11434

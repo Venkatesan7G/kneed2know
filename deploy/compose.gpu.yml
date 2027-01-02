@@ -3,15 +3,41 @@
 services:
   app:
     volumes: ["gpu:/run/gpu:ro"]
+    environment: { RANKER_URL: "http://ranker:8790", RANKER_SCALE: "5.5,-12" }  # without these: the built-in ranker on the CPU
+    networks: [default, ranking]
   gpu-meter:   # GPU load for the metrics page. Apart from the app, because a hung driver call cannot be stopped.
+               # Not started on WSL, where the call hangs and then no GPU container starts any more: start.sh asks Windows instead.
     image: ollama/ollama:latest   # already here; only its shell is used
-    entrypoint: ["sh", "-c", "nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits -l 10 | while read -r l; do echo \"$$l\" > /gpu/now; done"]
+    entrypoint: ["sh", "-c", "nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits -l 2 | while read -r l; do echo \"$$l\" > /gpu/now; done"]
     volumes: ["gpu:/gpu"]
     gpus: all
     environment: { NVIDIA_DRIVER_CAPABILITIES: utility }
     mem_limit: 128m
     restart: "no"
+  # GTE-ModernBERT (0.15B) puts the texts in order of fit. On 470 benchmark questions every needed document was among the first 8 in
+  # 88.9%, against 83.4% for the built-in one, in half the time. It runs on the engine that the Ollama image already has.
+  ranker:
+    build:
+      dockerfile_inline: |
+        FROM ollama/ollama:latest
+        ADD --checksum=sha256:0d4b9cd1354abb85dceb9b616cde88c2cb525ce67b795fa5523e6f42fe91f624 --chmod=644 https://huggingface.co/keisuke-miyako/gte-reranker-modernbert-base-gguf-f16/resolve/main/gte-reranker-modernbert-base-F16.gguf /ranker.gguf
+    entrypoint: ["/usr/lib/ollama/llama-server", "-m", "/ranker.gguf", "--rerank", "--host", "0.0.0.0", "--port", "8790", "-ngl", "99", "-c", "8192", "-np", "4", "-b", "2048", "-ub", "2048", "--no-webui", "--no-slots"]
+    environment:
+      GGML_BACKEND_PATH: /usr/lib/ollama/cuda_v13/libggml-cuda.so
+      LD_LIBRARY_PATH: /usr/lib/ollama/cuda_v13:/usr/lib/ollama
+      CUDA_CACHE_PATH: /cuda
+    volumes: ["cuda-ranker:/cuda"]
+    networks: [ranking]   # it reads texts of every label: only the gateway reaches it, and it reaches nothing
+    gpus: all
+    mem_limit: 1g
   ollama:
+    environment: { CUDA_CACHE_PATH: /cuda }  # the driver compiles the GPU code once and keeps it; else every start takes a minute
+    volumes: ["cuda:/cuda", "gpu:/gpu"]  # gpu: on WSL, start.sh writes the load of the card there
     gpus: all
 volumes:
+  cuda:
+  cuda-ranker:
   gpu:
+networks:
+  ranking:
+    internal: true

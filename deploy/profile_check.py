@@ -28,7 +28,7 @@ args.add_argument("--seed", type=int, default=1)
 args.add_argument("--at-once", type=int, default=1)
 args.add_argument("--during", help="run this command instead of the questions, such as another check, and record that")
 args.add_argument("--questions", metavar="FILE", help="the benchmark's questions.jsonl, for when Redwood is chosen in the demo")
-args.add_argument("--show", metavar="NAME", help="also put the flame graph on the Traceability page, under this name")
+args.add_argument("--show", metavar="NAME", help="also keep the recording in the database, under this name")
 a = args.parse_args()
 APP, MODEL = "n2k-eval-app-1", "n2k-eval-ollama-1"
 
@@ -156,4 +156,4 @@ if a.show:
     key = "profile:" + re.sub(r"[^\w .-]", "", a.show)
     subprocess.run(["docker", "exec", "-i", "n2k-eval-db-1", "psql", "-qU", "postgres", "-d", "need2know"], check=True, text=True,
                    input=f"INSERT INTO settings VALUES ('{key}', $profile${value}$profile$) ON CONFLICT (key) DO UPDATE SET value = excluded.value;")
-    print("on the Traceability page as", a.show)
+    print("kept in the database as", a.show)

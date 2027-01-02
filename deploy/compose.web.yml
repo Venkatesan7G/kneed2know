@@ -4,8 +4,12 @@ services:
   app:
     environment:
       SEARXNG_URL: http://searxng:8080
+    networks: [default, searching]
   searxng:
     image: searxng/searxng:latest
     environment: { SEARXNG_SECRET: "${SEARXNG_SECRET:?}" }
     volumes: ["./searxng.yml:/etc/searxng/settings.yml:ro"]  # no port published: only the gateway reaches it
+    networks: [searching]  # the only part that talks to strangers: it cannot reach the documents or the permissions
     mem_limit: 512m
+networks:
+  searching:
