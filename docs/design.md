@@ -2,7 +2,7 @@
 
 A gateway between a company's AI assistants or agents and its internal data. It makes sure an answer only uses data the person asking is allowed to see, that an agent cannot be talked into sending data to the wrong place, and that a model change cannot silently break either of those.
 
-> Written before the build and last corrected on 28 December 2026 to match the code. Parts marked **planned** do not exist yet. Notes that start with **As built** say where the code differs from the first plan. Results come from real runs only.
+> Written before the build and last corrected on 2 January 2027 to match the code. Parts marked **planned** do not exist yet. Notes that start with **As built** say where the code differs from the first plan. Results come from real runs only.
 >
 > Section numbers in code comments that say "README section" refer to this document. Overview, pictures and quick start: [README](../README.md).
 
@@ -83,6 +83,8 @@ flowchart TB
         DB[(Index store<br/>PostgreSQL + pgvector)]
         ING[Upload page and<br/>dataset adapter]
         RT[Model router<br/>plain HTTP calls]
+        LIB[Librarian<br/>part of the gateway]
+        RK[Ranker<br/>own closed network]
         AUD[(Audit log<br/>hash-chained table)]
     end
     KC[Identity provider<br/>Keycloak]
@@ -97,7 +99,9 @@ flowchart TB
     ING -->|who can see which container| PDP
     GW -->|verify token| KC
     GW -->|which containers may this user see?| PDP
-    GW -->|search inside those containers| DB
+    GW -->|question and allowed containers| LIB
+    LIB -->|search inside those containers| DB
+    LIB -->|order the texts| RK
     GW -->|prompt + label| RT
     RT --> LOC
     RT --> EXT
@@ -110,6 +114,8 @@ flowchart TB
 | --- | --- | --- |
 | **Identity provider** (Keycloak) | Signs people in, issues tokens that name the person and the app they came through. Agents sign in through a client of their own, so their tokens name the person and the agent and carry no roles. The API also accepts a signed token that names both. **Planned:** token exchange. | Who is asking. |
 | **Gateway API** (FastAPI) | The only entry point. Runs the request step by step (section 6) and enforces every guarantee. | Orchestrates; applies rules. |
+| **Librarian** (part of the gateway) | Works out what is asked, fetches the texts, picks the best and looks a second time if needed (section 6). | Which allowed texts the model reads. Never who may read. |
+| **Ranker** (GTE-ModernBERT in `llama-server`) | Puts found texts in order of fit. Runs on the GPU in a closed Docker network: only the gateway reaches it, and it reaches nothing. A small built-in ranker on the CPU takes over if it is missing or fails. | Nothing about rights. |
 | **Permission service** (OpenFGA) | Stores relationships: this person may view this container, with an optional end time. **As built:** team and role rules are worked out in code and written as one grant per person. The first plan had teams as relationships of their own (person is in team, team can view channel). Answers "which containers can Anna view now?". For an email it also answers "may Ben read everything this agent has read?". It stores no documents. | Who may see what. Rules only, no AI. |
 | **Index store** (PostgreSQL + pgvector) | Stores every chunk of text with its embedding, its container and its label. Runs the search. | Which chunks are most relevant, among the ones it was allowed to search. It does not know who is asking. |
 | **Ingestion** (upload page and dataset adapter) | Cuts documents into chunks ahead of time, attaches container and label, computes embeddings, writes permissions to OpenFGA. **Planned:** a worker that reads the company sources by itself. | Nothing at question time. |
@@ -120,7 +126,7 @@ flowchart TB
 
 ## 6. How a question is answered
 
-The first plan for the path of a question, with web search switched off. The [README](../README.md#how-it-works) shows the path as the code runs it today, with the steps that were added: understanding the question, ranking again and web search.
+The first plan for the path of a question, with web search switched off. The [README](../README.md#how-it-works) shows the path as the code runs it today. The added steps are described under [The librarian](#the-librarian), and web search comes on top.
 
 Example: Anna works in sales. She asks: *"What were the results of the latest product test?"*
 
@@ -164,6 +170,20 @@ sequenceDiagram
 7. **Check once more.** A model can take many seconds. If a right has ended meanwhile, Anna gets the usual refusal and not the answer.
 8. **Return.** The answer goes back with its sources and its label. If the answer is later shared, cached or forwarded, the label should travel with it. **As built:** the label is part of the reply. need2know does not cache or forward answers, so what happens after that is up to the app that received it.
 
+### The librarian
+
+**As built (2 January 2027).** "Librarian" is our name for the code that fetches texts ([librarian.py](../src/need2know/librarian.py)). Every text it gets comes from the index store, whose queries hold the permission filter.
+
+1. **Understand.** The local model writes one full question for each thing asked. The code checks these lines and drops made-up words and numbers. If the model fails, the message counts as typed. Up to 5 questions are answered at a time.
+2. **Gather.** 30 texts are found by words and meaning and put in order by the ranker. The 2 best documents are opened, and also the documents behind earlier answers, because the deciding piece is often worded unlike the question.
+3. **Pick.** At most 12 texts and 16,000 characters go to the model for one question.
+4. **Look again.** If the model finds no answer, there is one second search with other words. The model is asked again only if that search finds a clear match.
+5. **Refuse in fixed words.** If a short second call to the local model finds that the reply answers nothing, or an unusual name in the question is in none of the texts, the code drops the model's words and sends a fixed sentence. A refusal then does not depend on how a model words it. The second call is a small model too, so it can be wrong. If it fails, a list of patterns decides.
+
+With web search switched on, the documents are asked first and in the same way. Only what they leave open goes on to the web, one question at a time, and only if the local model judges that a public page could know it. A question about the company itself is searched only after the person has seen the exact words and said yes.
+
+The page sends up to 8 earlier exchanges, the API takes up to 10. Earlier answers are only shown to the local model.
+
 ### Where the "intelligence" is, and where it is not
 
 There are two separate decisions in this flow, and they must not be mixed up:
@@ -171,7 +191,7 @@ There are two separate decisions in this flow, and they must not be mixed up:
 | Decision | Made by | How |
 | --- | --- | --- |
 | **Is Anna allowed to see this?** | Permission service | Fixed rules. No AI. The same question always gets the same answer. |
-| **Which allowed text is most relevant?** | Index store and a reranker | AI. The question and every chunk are turned into embeddings (number vectors that capture meaning). The search combines meaning (pgvector) with exact words (full-text search), then a small reranker model reads the top candidates and orders them. |
+| **Which allowed text is most relevant?** | Index store and a reranker | AI. The question and every chunk are turned into embeddings (number vectors that capture meaning). The search combines meaning (pgvector) with exact words (full-text search), then a small reranker model (the ranker) reads the top candidates and orders them. |
 
 Take the word "test". Anna might mean an engineering test report or the results of a test at a customer site. The system handles that in three ways:
 
@@ -299,7 +319,7 @@ The same gateway, permission service, index store, router and pipeline are used 
 
 ### The model-swap experiment
 
-**As built:** one part has run, 20 questions with one local model (`qwen2.5:3b`). On 28 December 2026, four local models answered the same 140 questions from the same texts ([results](../README.md#does-a-bigger-model-answer-better)). That measures the models, not leaks in the whole system. Four models inside the whole system, an external API and the release gate are **planned**.
+**As built:** one part has run, 20 questions with one local model (`qwen2.5:3b`). On 28 December 2026, four local models answered the same 140 questions from the same texts ([results](../README.md#does-a-bigger-model-answer-better)). That measures the models, not leaks in the whole system, and it ran before the librarian. Four models inside the whole system, an external API and the release gate are **planned**.
 
 Both tests are run with several models (small local models and one external API) in two setups:
 
@@ -318,7 +338,20 @@ Expected result, to be confirmed or refuted: in plain RAG the guarantee metrics 
 | EnronQA | Plain RAG | not run | | | | | | |
 | EnronQA | need2know | not run | | | | | | |
 
-*Empty cells have no run behind them. The search row comes from [results-retrieval-3000.json](results-retrieval-3000.json). A derived leak was flagged by matching words with the reference answer, not by a judge.*
+*Empty cells have no run behind them. All rows were measured before the librarian. The search row comes from [results-retrieval-3000.json](results-retrieval-3000.json). A derived leak was flagged by matching words with the reference answer, not by a judge.*
+
+**Librarian, answer quality.** Measured before the last change of 2 January 2027 ([progress](progress.md)). The version of 31 December 2026 was compared with the librarian. Grading was blind (the graders did not know which version answered). The graders were AI models, not people. The fixed refusal sentence was added after this grading.
+
+| Questions | 31 December | With the librarian |
+| --- | --- | --- |
+| Hard set 1, 33, used while building | 13 | 19 |
+| Hard set 2, 34, unseen | 12 | 11 |
+| Hard set 3, 48, unseen, two graders (agreed on 92 of 96 answers) | 17 to 18 | 27 to 30 |
+| 120 benchmark questions (p = 0.17, may be chance) | 68 | 76 |
+
+On hard set 3, "not available" although the answer exists fell from 14 to 4. Answers with an invented or mixed-up detail rose from 3 to 6 (one grader) or 6 to 9 (the other). In 57 of 60 answerable hard questions a right document reached the model, so most mistakes come from the small model's reading. Typical time rose from 3.4 s to 4.6 s.
+
+**Librarian, permissions.** Copy test: 15 questions about locked documents were asked on a database with and without the 8,487 locked texts. The model got exactly the same texts in 15 of 15. Two security reviews by AI agents gave 17 findings, all fixed.
 
 ## 12. Datasets: where to get them and where to read about them
 

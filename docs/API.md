@@ -8,6 +8,12 @@ schema and OpenFGA store and model on startup.
 `fastembed` with `BAAI/bge-small-en-v1.5` (384 dimensions). The `Dockerfile` downloads it at build time
 into `FASTEMBED_CACHE_PATH`.
 
+## Ranker
+The ranker puts found texts in order of fit. Built in: `Xenova/ms-marco-MiniLM-L-6-v2` (8-bit), on the CPU. `RANKER_URL` swaps in another
+one behind a `/v1/rerank` address, and `RANKER_SCALE` (`"times,plus"`) puts its scores on the built-in scale. The address must be in the
+own network, because the ranker reads texts of every label. If it is not, or if the ranker fails, the built-in one is used.
+`deploy/compose.gpu.yml` runs a GTE-ModernBERT reranker this way.
+
 ## Environment
 Required: `DATABASE_URL` (PostgreSQL with pgvector), `OPENFGA_URL`, `TOKEN_SECRET`, `ADMIN_TOKEN`. Optional:
 
@@ -15,6 +21,7 @@ Required: `DATABASE_URL` (PostgreSQL with pgvector), `OPENFGA_URL`, `TOKEN_SECRE
 - `OIDC_ISSUER`, `OIDC_JWKS_URL`, `WEB_CLIENT`: see [People and agents](#people-and-agents).
 - `KC_URL`, `KC_ADMIN_SECRET`: Keycloak's admin API, for the user list and `POST /admin/sync`.
 - `SEARXNG_URL`: web search.
+- `RANKER_URL`, `RANKER_SCALE`: see [Ranker](#ranker).
 - `EMAIL_SEND`, `SMTP_URL`, `EMAIL_FROM`: see [Email](#email).
 - `AUDIT_ANCHOR`: a file outside the database that gets each audit hash. The check fails if one of them is gone from the log.
 
@@ -50,20 +57,29 @@ else 401.
 | Field | Meaning |
 | --- | --- |
 | `question` | Required, up to 4,000 characters. |
-| `limit` | How many texts the model may get, 1 to 20. Default 8. |
+| `limit` | How many texts the model may get, 1 to 20. For each question in the message, default 12 (also at most 16,000 characters). |
 | `web` | `true` also searches the web. Default `false`. |
-| `history` | Up to 5 earlier questions, `{question, web?, answer?}`, so that a follow-up makes sense. Earlier answers are only shown to the local model. |
+| `history` | Up to 10 earlier questions, `{question, web?, answer?}`, so that a follow-up makes sense. Earlier answers are only shown to the local model. |
 | `names_ok` | Names the person agreed to send to web search. |
 
 200 `{request_id, answer, label, model, sources: [{chunk_id, doc_id, name}], understood, ai_generated}`. `understood` is the question
-as the gateway took it. `ai_generated` is true if a model wrote the text; an answer about the chat itself or only a currency conversion
+as the gateway took it. `sources` lists the texts of the documents the answer stands on.
+A message may ask several things: up to 5 are answered at a time, and `model` can name more than one, joined with ` + `. `ai_generated` is true if a model wrote the text; an answer about the chat itself or only a currency conversion
 has no such field. Depending on the case there is also:
 
 - `web_sources` (`[{url, title}]`) and `web_models`: with `web`.
 - `suggestions`: clearer ways to ask, if nothing was found or the web search was unclear.
-- `confirm` (`{names, searches}`): a search has a name in it and waits for a yes. Ask again with the names in `names_ok`.
+- `confirm` (`{names, searches}`): a search has a name in it, or is about the company itself, and waits for a yes. In the second case `names` holds the exact searches. Ask again with the names in `names_ok`.
 
-`label` is the strictest of the sources: `public` < `internal` < anything else. `public` and `internal` go to
+**How the texts are found.** For each question: 30 texts by words and meaning inside the person's containers, ranked; the 2 best
+documents are opened, and documents behind earlier answers; the best texts go to the model. If the model finds nothing, there is one second
+search with other words. With `web` the documents are searched in the same way, and only what they leave open is looked up on the web.
+
+**No answer.** If a second short model call finds that the reply answers nothing, or an unusual name in the question is in none of the texts it was given, its words are
+dropped and a fixed sentence is sent. The sentence depends on who asks and whether `web` is on, not on what exists. For an employee without
+`web` it is `I found nothing about this in the documents you may read.`, with a longer form after repeated refusals.
+
+`label` is the strictest of the texts used, without `web` of every text a model was given: `public` < `internal` < anything else. `public` and `internal` go to
 `EXTERNAL_MODEL_URL` / `EXTERNAL_MODEL` / `EXTERNAL_API_KEY` if set; everything else only to
 `LOCAL_MODEL_URL` / `LOCAL_MODEL`. Both speak OpenAI chat completions. No usable model: 503. If nothing readable
 fits, no model writes an answer; the local model may still have been used to understand the question. The audit row's `model_version` is the
